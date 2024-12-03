@@ -422,6 +422,7 @@ rebuild_bitplanes() {
   Texture *attach[RTP_COUNT];
   memset(attach, 0, sizeof(Texture *) * RTP_COUNT);
   _texture_contexts.clear();
+  _textures.clear();
 
   // Sort the textures list into appropriate slots.
   {
@@ -1376,6 +1377,8 @@ attach_tex(int layer, int view, Texture *attach, GLenum attachpoint) {
   if (view >= attach->get_num_views()) {
     attach->set_num_views(view + 1);
   }
+
+  _textures.push_back(attach);
 
   // Create the OpenGL texture object.
   TextureContext *tc = attach->prepare_now(view, glgsg->get_prepared_objects(), glgsg);
