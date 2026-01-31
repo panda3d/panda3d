@@ -548,6 +548,14 @@ open_window() {
         << "Failed to create Cocoa window.\n";
       return false;
     }
+
+    if ([_window screen] == nil) {
+      cocoadisplay_cat.error()
+        << "No screen available for Cocoa window.\n";
+      [_window close];
+      _window = nil;
+      return false;
+    }
   }
 
   // Lock the context, so we can safely operate on it.
