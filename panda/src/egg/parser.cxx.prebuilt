@@ -4262,8 +4262,12 @@ yyreduce:
         errmsg << "No vertex " << index << " in pool " << pool->get_name()
                << std::ends;
         eggyyerror(errmsg);
-      } else {
+      }
+      else if (prim->empty() || prim->get_pool() == pool) {
         prim->add_vertex(vertex);
+      }
+      else {
+        eggyyerror("Primitive references vertices from two different pools!");
       }
     }
   }
