@@ -125,12 +125,19 @@ TEMPLATE_TEST_CASE("pbitops routines agree with a naive reference", "[putil]",
 
 TEST_CASE("count_bits_in_word matches the num_bits_on table exhaustively", "[putil]") {
   // The 16-bit overload is a straight table lookup; walking all 65536 values
-  // validates the entire precomputed num_bits_on[] table in one shot.
+  // validates the entire precomputed num_bits_on[] table in one shot.  The
+  // assertions are guarded so that a passing run registers one assertion,
+  // not 131072.
   for (int i = 0; i <= 0xffff; ++i) {
     unsigned short x = (unsigned short)i;
-    REQUIRE(count_bits_in_word(x) == ref_count_bits(x));
-    REQUIRE((int)num_bits_on[i] == ref_count_bits(x));
+    if (count_bits_in_word(x) != ref_count_bits(x) ||
+        (int)num_bits_on[i] != ref_count_bits(x)) {
+      CAPTURE(i);
+      REQUIRE(count_bits_in_word(x) == ref_count_bits(x));
+      REQUIRE((int)num_bits_on[i] == ref_count_bits(x));
+    }
   }
+  SUCCEED("all 65536 table entries match");
 }
 
 TEST_CASE("get_lowest/highest_on_bit report -1 for an empty word", "[putil]") {
