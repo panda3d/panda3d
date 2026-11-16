@@ -375,8 +375,8 @@ int PythonTask::
 __traverse__(visitproc visit, void *arg) {
   Py_VISIT(__self__);
   Py_VISIT(_function);
-  for (PyObject *arg : _args) {
-    Py_VISIT(arg);
+  for (PyObject *task_arg : _args) {
+    Py_VISIT(task_arg);
   }
   Py_VISIT(_upon_death);
   Py_VISIT(_owner);
