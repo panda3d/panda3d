@@ -40,24 +40,28 @@ SteamBinauralEffect(int frame_size, int sample_rate) :
 
   _spatial_blend = 1.0f;
 
-  //Ensure Steam Audio Context exists
-  if (!(SteamAudioProcessor::_steam_audio_active)) {
-    SteamAudioProcessor tempProc = SteamAudioProcessor();
+  if (!_htrf_loaded) {
+    //Ensure Steam Audio Context exists
+    if (!(SteamAudioProcessor::_steam_audio_active)) {
+      SteamAudioProcessor tempProc = SteamAudioProcessor();
+    }
+
+    //create audio settings
+    IPLAudioSettings audioSettings{};
+    audioSettings.samplingRate = sample_rate;
+    audioSettings.frameSize = frame_size; // the size of audio buffers we intend to process
+
+    _frame_size = frame_size;
+    _sample_rate = sample_rate;
+
+    //Construct the HRTF
+    IPLHRTFSettings hrtfSettings{};
+    hrtfSettings.type = IPL_HRTFTYPE_DEFAULT;
+
+    iplHRTFCreate(SteamAudioProcessor::_steamContext, &audioSettings, &hrtfSettings, &_hrtf);
+
+    _htrf_loaded = true;
   }
-
-  //create audio settings
-  IPLAudioSettings audioSettings{};
-  audioSettings.samplingRate = sample_rate;
-  audioSettings.frameSize = frame_size; // the size of audio buffers we intend to process
-
-  _frame_size = frame_size;
-  _sample_rate = sample_rate;
-
-  //Construct the HRTF
-  IPLHRTFSettings hrtfSettings{};
-  hrtfSettings.type = IPL_HRTFTYPE_DEFAULT;
-
-  iplHRTFCreate(SteamAudioProcessor::_steamContext, &audioSettings, &hrtfSettings, &_hrtf);
 }
 
 /**

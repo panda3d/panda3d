@@ -23,7 +23,6 @@
 #include "steamAudioProcessor.h"
 
 #include <phonon.h>
-#include <assert.h>
 #include <algorithm>
 
 TypeHandle SteamAudioSceneNode::_type_handle;
@@ -88,6 +87,10 @@ SteamAudioSceneNode(const SteamAudioSceneNode& copy) :
   for (auto matIter = copy._materials.begin(); matIter != copy._materials.end(); matIter++) {
     _materials[matIter->first] = matIter->second;
   }//Should also copy generic material...
+  if (_materials.find("generic") != _materials.end()) {
+    add_material("generic", 0.10f, 0.20f, 0.30f, 0.05f, 0.100f, 0.050f, 0.030f);//But we'll do this as a failsafe.
+  }
+  
 
   //TODO:: Copy probes when implemented
 }
@@ -95,10 +98,23 @@ SteamAudioSceneNode(const SteamAudioSceneNode& copy) :
 /**
 * Adds a material to this node's internal list.
 * When you later add geometry, the associated material can be referenced by name.
+*
+* See https://valvesoftware.github.io/steam-audio/doc/capi/scene.html#_CPPv411IPLMaterial
+* for a explanation on what each parameter does, and some example values.
 **/
 void SteamAudioSceneNode::
 add_material(std::string name, float air_low, float air_mid, float air_hi, float scatter, float trans_lo, float trans_mid, float trans_hi) {
   _materials[name] = { { air_low, air_mid, air_hi}, scatter, { trans_lo, trans_mid, trans_hi } };
+}
+
+/**
+* Adds a material to this node's internal list.
+* When you later add geometry, the associated material can be referenced by name.
+**/
+void SteamAudioSceneNode::
+clear_materials() {
+  _materials.clear();
+  add_material("generic", 0.10f, 0.20f, 0.30f, 0.05f, 0.100f, 0.050f, 0.030f);//Add generic material
 }
 
 /**
@@ -113,27 +129,31 @@ build_mesh(meshBuildArgs args, LMatrix4 transform) {//TODO:: add transform param
   pvector<IPLMaterial> materials;
   pvector<IPLint32> materialIndices;
 
-  pmap<std::string, int> materialLookup;//Help matching polygons to materials
-
   int numFoundVerts = 0;//This is an offset; we're combining multiple geoms into one mesh,
   //So we need to offset the verticies referenced by triangles.
 
-
-
   for (int i = 0; i < args.size(); i++) {
     //Materials need to be assigned per-triangle, so we set them up here.
-    auto localMatIt = materialLookup.find(args[i].second);
+    IPLMaterial argMat = args[i].second;
 
-    if (localMatIt == materialLookup.end()) {
-      auto classMatIt = _materials.find(args[i].second);
-      assert(classMatIt != _materials.end());//Functions calling this should validify input, so hard assert
+    int matSlot = 0;
 
-      materials.push_back(classMatIt->second);
-
-      materialLookup[args[i].second] = materials.size() - 1;
+    bool matFound = false;
+    for (int i = 0; i < materials.size(); i++) {
+      if (
+        materials[i].absorption[0] == argMat.absorption[0] && materials[i].absorption[1] == argMat.absorption[1] && materials[i].absorption[2] == argMat.absorption[2] &&
+        materials[i].scattering = argMat.scattering &&
+        materials[i].transmission[0] == argMat.transmission[0] && materials[i].transmission[1] == argMat.transmission[1] && materials[i].transmission[2] == argMat.transmission[2]
+        ) {
+        matSlot = i;
+        matFound = true;
+        break;
+      }
     }
-    int matSlot = materialLookup[args[i].second];
-
+    if (!matFound) {
+      materials.push_back(argMat);
+      matSlot = materials.size() - 1;
+    }
     materialIndices.push_back(matSlot);
 
     //Make Triangles
@@ -191,11 +211,15 @@ build_mesh(meshBuildArgs args, LMatrix4 transform) {//TODO:: add transform param
 * of adding geometry.
 *
 * geometry is assumed to be relative to this node.
+*
+* If transform is optionally defined, verticies will be transformed accordingly.
+* One way this may be useful is by getting the transform via thisNode.get_mat(nodePathWhereGeomIsLocated)
+* So that the geom is essentially placed where it belongs in the scene graph.
 **/
 void SteamAudioSceneNode::
-add_gemometry(Geom* geometry, std::string material) {
+add_gemometry(Geom* geometry, std::string material, LMatrix4 transform) {
   nassertv(_materials.find(material) != _materials.end());
-  IPLStaticMesh mesh = build_mesh(meshBuildArgs{ meshBuildArg{geometry, material}, });
+  IPLStaticMesh mesh = build_mesh(meshBuildArgs{ meshBuildArg{geometry, _materials[material]}, }, transform);
 
   iplStaticMeshAdd(mesh, _scene);
   iplSceneCommit(_scene);
@@ -204,13 +228,16 @@ add_gemometry(Geom* geometry, std::string material) {
 /**
 * Iterates through a nodepath's decendents and adds all encountered GeomNodes to this node's scene.
 * Additionally, this function will try to match the name of the base texture of a geom to any coorisponding
-* audio materials.
+* audio materials defined within this node.
+*
+* The rationale behind this is that each texture would represent some unique kind of surface;
+* This isn't the most efficient or the most open way to build the scene, but it's an abstraction that may speed implementation along.
 *
 * All geometry is assumed to be relative to this nodepath, so it's probably a good idea to keep this node
 * uniform with whatever nodepath you scan from.
 **/
 void SteamAudioSceneNode::
-add_scene(NodePath root) {//NOT IMPLEMENTED!!
+add_scene_by_texture_name(NodePath root) {//NOT IMPLEMENTED!!
   NodePathCollection geomNodeCollection = root.find_all_matches("**/+GeomNode");
 
   meshBuildArgs args = {};
@@ -232,11 +259,12 @@ add_scene(NodePath root) {//NOT IMPLEMENTED!!
         }
       }
 
-      args.push_back(meshBuildArg{(Geom*)geom.p(), matName});
+      args.push_back(meshBuildArg{(Geom*)geom.p(), _materials[matName]});
     }
     IPLStaticMesh mesh = build_mesh(args, root.get_mat(geomNodeCollection.get_path(i)));
 
     iplStaticMeshAdd(mesh, _scene);
+    iplStaticMeshRelease(&mesh)
   }
 
   iplSceneCommit(_scene);

@@ -38,10 +38,11 @@ PUBLISHED:
   ~SteamAudioSceneNode();
 
   void add_material(std::string name, float air_low, float air_mid, float air_hi, float scatter, float trans_lo, float trans_mid, float trans_hi);
+  void clear_materials();
 
-  void add_gemometry(Geom* geometry, std::string material);
+  void add_gemometry(Geom* geometry, std::string material, LMatrix4 transform = LMatrix4::ident_mat());
 
-  void add_scene(NodePath root);
+  void add_scene_by_texture_name(NodePath root);
 
 protected:
   SteamAudioSceneNode(const SteamAudioSceneNode &copy);
@@ -56,7 +57,7 @@ protected:
   SteamMaterials _materials;
 
 private:
-  typedef std::pair<Geom*, std::string> meshBuildArg;
+  typedef std::pair<Geom*, IPLMaterial> meshBuildArg;
   typedef pvector<meshBuildArg> meshBuildArgs;
   IPLStaticMesh build_mesh(meshBuildArgs args, LMatrix4 transform = LMatrix4::ident_mat());
 

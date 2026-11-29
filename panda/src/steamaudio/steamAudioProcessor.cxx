@@ -175,13 +175,13 @@ clear_all_sources() {
 * but I really should add a "offset" parameter that adds silence before actually copying in samples.
 **/
 void SteamAudioProcessor::
-buffer_audio(MovieAudioCursor& cursor, int samples, std::string source) {
+buffer_audio(MovieAudioCursor& cursor, std::string source, int silenceOffset) {
   int numChannels = cursor.audio_channels();
   int cursorRate = cursor.audio_rate();
 
   if (numChannels > 2) return;
 
-  int numInptSamples;//How large we need to make our input array
+  int numInptSamples;//How many samples we need to read
   if (_sample_rate == cursorRate) {
     numInptSamples = _frame_size;
   }
@@ -205,14 +205,14 @@ buffer_audio(MovieAudioCursor& cursor, int samples, std::string source) {
     }
   }
   else {//samples are interleaved, deinterleaving
-    for (unsigned int i = 0; i < _frame_size * 2; i += 2) {
+    for (unsigned int i = 0; i < numInptSamples * 2; i += 2) {
       channel1[i] = static_cast<float>(rawSamples[i]) * sixteenToThirtyTwoScale;
-      channel2[i + 1] = static_cast<float>(rawSamples[i + 1]) * sixteenToThirtyTwoScale;
+      channel2[i] = static_cast<float>(rawSamples[i + 1]) * sixteenToThirtyTwoScale;
     }
   }
 
   if (resampleRatio != 1) {//source rate is different than our rate
-    for (unsigned int i = 0; i < _frame_size; i++) {
+    for (unsigned int i = 0; i < numInptSamples; i++) {
       float j = static_cast<float>(i) / resampleRatio;//The actual index representing the timepoint we're attempting to get a sample for
       int j0 = floor(j);
       int j1 = j0 + 1;
@@ -239,11 +239,17 @@ buffer_audio(MovieAudioCursor& cursor, int samples, std::string source) {
   for (unsigned int i = 0; i < _frame_size; i++) {//Copy data into the buffer.
     //Since this loop only goes up to _frame_size,
     //We don't copy more samples than we need even if we read extra samples for resampling.
-    newBuffer->buffer.data[0][i] = channel1[i];
+
+    if (i < silenceOffset) {
+      newBuffer->buffer.data[0][i] = 0.0f;
+
+      newBuffer->buffer.data[1][i] = 0.0f;
+      continue;
+    }
+    newBuffer->buffer.data[0][i] = channel1[i - silenceOffset];
       
-    newBuffer->buffer.data[1][i] = channel2[i];
+    newBuffer->buffer.data[1][i] = channel2[i - silenceOffset];
   }
-  
 
   if (!source.empty() && has_source(source)) {
     newBuffer->isGlobal = false;
@@ -363,7 +369,7 @@ render_effects() {
   iplAudioBufferAllocate(_steamContext, 2, _frame_size, &finalBuffer);
 
   for (auto i = 0; i < finalBuffer.numChannels; i++) {
-    memset(finalBuffer.data[i], 0.0f, finalBuffer.numSamples * sizeof(IPLfloat32));//Extra caution since this buffer is unique
+    memset(finalBuffer.data[i], 0.0f, finalBuffer.numSamples * sizeof(IPLfloat32));//Extra caution since this buffer does not have samples inserted
   }//In that it isn't filled before being mixed into.
 
   //TODO:: delete buffered audio. Use the delete keyword!!
@@ -425,7 +431,8 @@ render_effects() {
       int sampleNum = int((*b1)->buffer.numSamples);
       for (auto i = 0; i < 2; i++) {//i < 2 because we use 2 channels internally, ALWAYS
         //delete *b1->buffer.data[i];
-        (*b1)->buffer.data[i] = result.data[i];
+        (*b1)->buffer.data[0][i] = result.data[0][i];
+        (*b1)->buffer.data[1][i] = result.data[1][i];
       }
       iplAudioBufferFree(_steamContext, &result);
 
@@ -498,7 +505,7 @@ get_output() {
 
   vector_uchar result;
 
-  for (unsigned int i = 0; i < _frame_size; i++) {
+  for (unsigned int i = 0; i < _frame_size * 2; i++) {
     int16_t word = data[i];
     result.push_back((uint8_t)(word & 255u));
     result.push_back((uint8_t)((word >> 8) & 255u));

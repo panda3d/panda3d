@@ -152,7 +152,6 @@ var READABLE
         File /nonfatal /r "${BUILT}\panda3d\skel${EXT_SUFFIX}"
         File /nonfatal /r "${BUILT}\panda3d\vision${EXT_SUFFIX}"
         File /nonfatal /r "${BUILT}\panda3d\vrpn${EXT_SUFFIX}"
-        File /nonfatal /r "${BUILT}\panda3d\steamaudio${EXT_SUFFIX}"
 
         !ifdef HAVE_STEAMAUDIO
             SectionGetFlags ${SecSteamAudio} $R0
@@ -947,6 +946,7 @@ SectionEnd
   !endif
   !ifdef HAVE_STEAMAUDIO
     !insertmacro MUI_DESCRIPTION_TEXT ${SecSteamAudio} $(DESC_SecSteamAudio)
+  !endif
   !ifdef HAVE_BULLET
     !insertmacro MUI_DESCRIPTION_TEXT ${SecBullet} $(DESC_SecBullet)
   !endif

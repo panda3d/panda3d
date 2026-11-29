@@ -61,7 +61,7 @@ PUBLISHED:
   void clear_all_sources();
 
   //audio_loading
-  void buffer_audio(MovieAudioCursor& cursor, int samples, std::string source = "");
+  void buffer_audio(MovieAudioCursor& cursor, std::string source = "", int silenceOffset = 0);
 
   void render_effects();
 
