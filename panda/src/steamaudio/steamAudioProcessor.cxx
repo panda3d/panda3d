@@ -12,8 +12,11 @@
 
 #include "steamAudioProcessor.h"
 #include "steamAudioEffect.h"
+#include "steamAudioSceneNode.h"
 
 #include "userDataAudio.h"
+#include "lmatrix.h"
+#include "coordinateSystem.h"
 
 #include <vector>
 #include <algorithm>
@@ -356,15 +359,60 @@ remove_steam_audio_effect(SteamAudioEffect& effect) {
 * it is instead an abstract number of samples. This number of samples / the sample rate determines how often you should
 * render audio.
 * At the time of writing, frame size and sample rate are hard-coded to 512 and 44100. We may add the ability to choose a frame size and sample rate in the future.
+*
+* The inputs scene and root are both required.
+* scene represents the SteamAudioSceneNode that contains all static geometry, as well as baked nodes if they are present.
+* root is a nodepath who's children will be searched for additional SteamAudioSceneNodes that will represent dynamic geometry.
+*
+* The reason for this distinction is that we don't expect panda3d scenes to be built around steam audio;
+* there's a high likelyhood that SteamAudioSceneNodes will be parented to their associated scenes/gameobjects rather than being a critical part of the hierarchy.
 **/
 void SteamAudioProcessor::
-render_effects() {
+render_effects(SteamAudioSceneNode& scene, const NodePath& root) {
 
-  if (_buffers.size() <= 0) {
+  if (_buffers.size() <= 0) {//Set output to silence if we have no data
     output_samples.clear();
+    unsigned int outputSize = output_samples.size();
+    while (outputSize < _frame_size) {//Push back silence to meet frame size
+      output_samples.push_back(0);
+      outputSize++;
+    }
     return;
   }
 
+  //prepare scene for rendering
+  pvector<IPLInstancedMesh> instancedMeshes{};
+
+  LMatrix4f to_steam = LMatrix4f.convert_mat(get_default_coordinate_system(), CS_yup_left);
+  LMatrix4f from_steam = LMatrix4f.convert_mat(CS_yup_left, get_default_coordinate_system());
+
+  NodePathCollection sceneNodeCollection = root.find_all_matches("**/+SteamAudioSceneNode");
+  for (auto i = 0; i < sceneNodeCollection.get_num_paths(); ++i) {
+    NodePath np = sceneNodeCollection.get_node(i)
+    if (np.node() == scene) return;
+    LMatrix4f steamTransform = from_steam * np.get_mat()* to_steam;
+
+    IPLMatrix4x4 transform = {
+      {steamTransform[0][0], steamTransform[0][1], steamTransform[0][2], steamTransform[0][3],},
+      {steamTransform[1][0], steamTransform[1][1], steamTransform[1][2], steamTransform[1][3],},
+      {steamTransform[2][0], steamTransform[2][1], steamTransform[2][2], steamTransform[2][3],},
+      {steamTransform[3][0], steamTransform[3][1], steamTransform[3][2], steamTransform[3][3],},
+    };
+
+    IPLInstancedMeshSettings instancedMeshSettings{};
+    instancedMeshSettings.subScene = np.node()._scene;
+    instancedMeshSettings.transform = transform;
+
+    IPLInstancedMesh instancedMesh = nullptr;
+    iplInstancedMeshCreate(scene._scene, &instancedMeshSettings, &instancedMesh);
+
+    instancedMeshes.push_back(instancedMesh);
+  }
+
+  iplSimulatorSetScene(_simulator, scene._scene);
+  iplSimulatorCommit(_simulator);
+
+  //Start rendering
   IPLAudioBuffer finalBuffer;
   iplAudioBufferAllocate(_steamContext, 2, _frame_size, &finalBuffer);
 
@@ -475,7 +523,15 @@ render_effects() {
   }
 
   iplAudioBufferFree(_steamContext, &finalBuffer);
-  //delete globals;
+
+  //Remove instanced meshes and scene
+  auto imSize = instancedMeshes.size();
+  for (int i = 0; i < imSize; i++) {
+    iplInstancedMeshRemove(instancedMeshes[i], scene._scene);
+  }
+  iplSceneCommit(scene._scene);
+  iplSimulatorSetScene(_simulator, nullptr);
+  iplSimulatorCommit(_simulator);
 }
 
 /**

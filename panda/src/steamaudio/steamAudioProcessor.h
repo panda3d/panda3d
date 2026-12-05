@@ -23,6 +23,8 @@
 
 #include "pta_LVecBase3.h"
 
+#include "nodePath.h"
+
 #include <phonon.h>
 
 #include <string>
@@ -63,7 +65,7 @@ PUBLISHED:
   //audio_loading
   void buffer_audio(MovieAudioCursor& cursor, std::string source = "", int silenceOffset = 0);
 
-  void render_effects();
+  void render_effects(SteamAudioSceneNode& scene, const NodePath& root);
 
   void read_into_UserDataAudio(UserDataAudio& uda);
 

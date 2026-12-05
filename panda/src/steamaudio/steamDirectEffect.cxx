@@ -102,7 +102,7 @@ get_render_flags(SteamAudioProcessor::source_properties* source, bool is_listene
 *returns a buffer with the direct effect applied.
 * TODO:: make sad_generate cases retrieve simulator results.
 **/
-IPLAudioBuffer& SteamDirectEffect::
+IPLAudioBuffer SteamDirectEffect::
 apply_effect(SteamAudioProcessor::SteamGlobalHolder *globals, IPLAudioBuffer& inBuffer) {
   IPLContext* context = globals->_steam_context;
 

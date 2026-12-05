@@ -29,6 +29,16 @@
 #include <utility>
 
 
+/**
+* This node represents a Steam Audio "scene". In order for this to be useful though, you must add geometry to the node via one of it's methods.
+*
+* Note that while steam audio does support dynamic geometry, it expects there to be a primary scene that stays totally static. This is nessicary to bake
+* probes for reflections and pathing.
+*
+* Panda3d's implementation of steam audio treats the SteamAudioSceneNode Nodepath passed into the render function as the "root" of the scene.
+* Any SteamAudioSceneNode children of that "root" are treated as dynamic geometry.
+* Therefore, you should put all geometry you do not expect to move into the "root" node, and attach auxilary nodes to any large moving objects in your scene.
+**/
 class EXPCL_STEAM_AUDIO SteamAudioSceneNode : public PandaNode {
 
   friend class SteamAudioProcessor;

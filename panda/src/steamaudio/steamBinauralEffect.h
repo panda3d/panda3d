@@ -46,7 +46,7 @@ protected:
   float _spatial_blend;
 
   virtual void get_render_flags(SteamAudioProcessor::source_properties* source, bool is_listener = false) override;
-  virtual IPLAudioBuffer& apply_effect(SteamAudioProcessor::SteamGlobalHolder* globals, IPLAudioBuffer& inBuffer) override;
+  virtual IPLAudioBuffer apply_effect(SteamAudioProcessor::SteamGlobalHolder* globals, IPLAudioBuffer& inBuffer) override;
 
   //TODO:: allow users to set different models for the sub-effects.
   //TODO:: allow this class to use a scene to run spatial simulations.

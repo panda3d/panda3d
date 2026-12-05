@@ -133,7 +133,7 @@ get_render_flags(SteamAudioProcessor::source_properties* source, bool is_listene
 /**
 *
 **/
-IPLAudioBuffer& SteamBinauralEffect::
+IPLAudioBuffer SteamBinauralEffect::
 apply_effect(SteamAudioProcessor::SteamGlobalHolder* globals, IPLAudioBuffer& inBuffer) {
   IPLAudioBuffer outBuffer = IPLAudioBuffer{};
   iplAudioBufferAllocate(*globals->_steam_context, globals->_channels, globals->_samples, &outBuffer);
