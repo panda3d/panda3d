@@ -20,6 +20,13 @@
 
 #include "reMutexHolder.h"
 
+#include "bamWriter.h"
+#include "bamReader.h"
+#include "datagram.h"
+#include "datagramIterator.h"
+
+#include "vector_uchar.h"
+
 #include "steamAudioSceneNode.h"
 
 #include "steamAudioProcessor.h"
@@ -280,4 +287,78 @@ add_scene_by_texture_name(NodePath root) {
   }
 
   iplSceneCommit(_scene);
+}
+
+/**
+ * Tells the BamReader how to create objects of type SteamAudioSceneNode.
+ */
+void SteamAudioSceneNode::
+register_with_read_factory() {
+  BamReader::get_factory()->register_factory(get_class_type(), make_from_bam);
+}
+
+/**
+ * Writes the contents of this object to the datagram for shipping out to a
+ * Bam file.
+ */
+void SteamAudioSceneNode::
+write_datagram(BamWriter* manager, Datagram& dg) {
+  PandaNode::write_datagram(manager, dg);
+
+  IPLSerializedObjectSettings soSettings{};
+
+  IPLSerializedObject serializedScene = nullptr;
+  iplSerializedObjectCreate(SteamAudioProcessor::_steamContext, &soSettings, &serializedScene);
+
+  iplSceneSave(copy._scene, serializedScene);
+
+  IPLbyte* data = iplSerializedObjectGetData(serializedScene);
+  IPLsize size = iplSerializedObjectGetSize(serializedScene);
+
+  // Construct the vector_uchar using begin and end pointers
+  dg.add_blob32(vector_uchar(data, data + size));
+}
+
+/**
+ * This function is called by the BamReader's factory when a new object of
+ * type SteamAudioSceneNode is encountered in the Bam file.  It should create the
+ * SteamAudioSceneNode and extract its information from the file.
+ */
+TypedWritable* SteamAudioSceneNode::
+make_from_bam(const FactoryParams& params) {
+  SteamAudioSceneNode* node = new SteamAudioSceneNode("");
+  DatagramIterator scan;
+  BamReader* manager;
+
+  parse_params(params, scan, manager);
+  node->fillin(scan, manager);
+
+  return node;
+}
+
+/**
+ * This internal function is called by make_from_bam to read in all of the
+ * relevant data from the BamFile for the new SteamAudioSceneNode.
+ */
+void SteamAudioSceneNode::
+fillin(DatagramIterator& scan, BamReader* manager) {
+  PandaNode::fillin(scan, manager);
+
+  if (!(SteamAudioProcessor::_steam_audio_active)) {//ensure we have steam audio context
+    SteamAudioProcessor tempProc = SteamAudioProcessor();
+  }
+
+  vector_uchar sceneBlob = scan.get_blob32();
+
+  IPLSerializedObjectSettings sSceneSettings{};
+  sSceneSettings.size = sceneBlob.size();
+  sSceneSettings.data = sceneBlob.data();
+
+  IPLSerializedObject serializedScene = nullptr;
+  iplSerializedObjectCreate(SteamAudioProcessor::_steamContext, &sSceneSettings, &serializedScene);
+
+  IPLSceneSettings sceneSettings{};
+  sceneSettings.type = IPL_SCENETYPE_DEFAULT;
+
+  iplSceneLoad(SteamAudioProcessor::_steamContext, &sceneSettings, serializedScene, nullptr, nullptr, &_scene);
 }

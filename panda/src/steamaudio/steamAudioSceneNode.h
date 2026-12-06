@@ -40,6 +40,8 @@
 * Panda3d's implementation of steam audio treats the SteamAudioSceneNode Nodepath passed into the render function as the "root" of the scene.
 * Any SteamAudioSceneNode children of that "root" are treated as dynamic geometry.
 * Therefore, you should put all geometry you do not expect to move into the "root" node, and attach auxilary nodes to any large moving objects in your scene.
+*
+* Sooner or later, we should probably add support for baking probes to this node.
 **/
 class EXPCL_STEAM_AUDIO SteamAudioSceneNode : public PandaNode {
 
@@ -76,12 +78,20 @@ private:
   IPLStaticMesh build_mesh(meshBuildArgs args, LMatrix4 transform = LMatrix4::ident_mat());
 
 public:
+  static void register_with_read_factory();
+  virtual void write_datagram(BamWriter* manager, Datagram& dg);
+
+protected:
+  static TypedWritable* make_from_bam(const FactoryParams& params);
+  void fillin(DatagramIterator& scan, BamReader* manager);
+
+public:
   static TypeHandle get_class_type() {
     return _type_handle;
   }
   static void init_type() {
-    TypedObject::init_type();
-    register_type(_type_handle, "SteamAudioSceneNode", TypedReferenceCount::get_class_type());
+    PandaNode::init_type();
+    register_type(_type_handle, "SteamAudioSceneNode", PandaNode::get_class_type());
   }
   virtual TypeHandle get_type() const {
     return get_class_type();

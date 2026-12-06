@@ -54,6 +54,9 @@ init_libsteamaudio() {
   SteamDirectEffect::init_type();
   SteamBinauralEffect::init_type();
 
+  SteamAudioSceneNode::init_type();
+  SteamAudioSceneNode::register_with_read_factory();
+
   PandaSystem* ps = PandaSystem::get_global_ptr();
   ps->add_system("SteamAudio");
 }
