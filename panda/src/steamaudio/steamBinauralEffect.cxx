@@ -11,6 +11,7 @@
  */
 
 #include "pandabase.h"
+#include "reMutexHolder.h"
 
 #include "pnotify.h"
 
@@ -87,10 +88,12 @@ SteamBinauralEffect::
 * This is the direction from the listener's position to a sound source.
 * This also disables automatic direction calculation.
 *
-* Don't worry, I normalize the vector you pass in for you!
+* The vector is normalized within the function for you.
 **/
 void SteamBinauralEffect::
 set_binaural_direction(LVector3 direction) {
+  ReMutexHolder holder(_lock);
+
   _direction = direction.normalized();
   _directionCalculation = false;
 }
@@ -102,6 +105,8 @@ get_binaural_direction() {
 
 void SteamBinauralEffect::
 set_binaural_direction_auto() {
+  ReMutexHolder holder(_lock);
+
   _directionCalculation = true;
 }
 
@@ -114,6 +119,8 @@ set_binaural_direction_auto() {
 **/
 void SteamBinauralEffect::
 set_spatial_blend(float blend) {
+  ReMutexHolder holder(_lock);
+
   _spatial_blend = blend;
 }
 
@@ -135,6 +142,8 @@ get_render_flags(SteamAudioProcessor::source_properties* source, bool is_listene
 **/
 IPLAudioBuffer SteamBinauralEffect::
 apply_effect(SteamAudioProcessor::SteamGlobalHolder* globals, IPLAudioBuffer& inBuffer) {
+  ReMutexHolder holder(_lock);
+
   IPLAudioBuffer outBuffer = IPLAudioBuffer{};
   iplAudioBufferAllocate(*globals->_steam_context, globals->_channels, globals->_samples, &outBuffer);
 

@@ -18,6 +18,8 @@
 #include "renderState.h"
 #include "textureAttrib.h"
 
+#include "reMutexHolder.h"
+
 #include "steamAudioSceneNode.h"
 
 #include "steamAudioProcessor.h"
@@ -37,7 +39,8 @@ TypeHandle SteamAudioSceneNode::_type_handle;
 **/
 SteamAudioSceneNode::
 SteamAudioSceneNode(std::string name) :
-  PandaNode(name)
+  PandaNode(name),
+  _lock("SteamAudioSceneNode::_lock"),
 {
   IPLSceneSettings sceneSettings{};
   sceneSettings.type = IPL_SCENETYPE_DEFAULT;
@@ -65,7 +68,8 @@ SteamAudioSceneNode::
 **/
 SteamAudioSceneNode::
 SteamAudioSceneNode(const SteamAudioSceneNode& copy) :
-  PandaNode(copy)
+  PandaNode(copy),
+  _lock("SteamAudioSceneNode::_lock"),
 {//Note: Use serialization when implementing this
   //Ensure Steam Audio Context exists
   if (!(SteamAudioProcessor::_steam_audio_active)) {
@@ -104,6 +108,7 @@ SteamAudioSceneNode(const SteamAudioSceneNode& copy) :
 **/
 void SteamAudioSceneNode::
 add_material(std::string name, float air_low, float air_mid, float air_hi, float scatter, float trans_lo, float trans_mid, float trans_hi) {
+  ReMutexHolder holder(_lock);
   _materials[name] = { { air_low, air_mid, air_hi}, scatter, { trans_lo, trans_mid, trans_hi } };
 }
 
@@ -113,6 +118,7 @@ add_material(std::string name, float air_low, float air_mid, float air_hi, float
 **/
 void SteamAudioSceneNode::
 clear_materials() {
+  ReMutexHolder holder(_lock);
   _materials.clear();
   add_material("generic", 0.10f, 0.20f, 0.30f, 0.05f, 0.100f, 0.050f, 0.030f);//Add generic material
 }
@@ -123,7 +129,9 @@ clear_materials() {
 * so there can be multiple implementations of providing the geoms for one.
 **/
 IPLStaticMesh SteamAudioSceneNode::
-build_mesh(meshBuildArgs args, LMatrix4 transform) {//TODO:: add transform param
+build_mesh(meshBuildArgs args, LMatrix4 transform) {
+  ReMutexHolder holder(_lock);
+
   pvector<IPLVector3> vertices;
   pvector<IPLTriangle> triangles;
   pvector<IPLMaterial> materials;
@@ -218,6 +226,8 @@ build_mesh(meshBuildArgs args, LMatrix4 transform) {//TODO:: add transform param
 **/
 void SteamAudioSceneNode::
 add_gemometry(Geom* geometry, std::string material, LMatrix4 transform) {
+  ReMutexHolder holder(_lock);
+
   nassertv(_materials.find(material) != _materials.end());
   IPLStaticMesh mesh = build_mesh(meshBuildArgs{ meshBuildArg{geometry, _materials[material]}, }, transform);
 
@@ -237,7 +247,9 @@ add_gemometry(Geom* geometry, std::string material, LMatrix4 transform) {
 * uniform with whatever nodepath you scan from.
 **/
 void SteamAudioSceneNode::
-add_scene_by_texture_name(NodePath root) {//NOT IMPLEMENTED!!
+add_scene_by_texture_name(NodePath root) {
+  ReMutexHolder holder(_lock);
+
   NodePathCollection geomNodeCollection = root.find_all_matches("**/+GeomNode");
 
   meshBuildArgs args = {};

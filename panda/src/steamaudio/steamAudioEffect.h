@@ -16,6 +16,8 @@
 #include "pandabase.h"
 #include "typedObject.h"
 
+#include "reMutex.h"
+
 #include <phonon.h>
 
 #include "steamAudioProcessor.h"
@@ -34,6 +36,8 @@ protected:
   virtual void get_render_flags(SteamAudioProcessor::source_properties* source, bool is_listener = false);
   virtual IPLAudioBuffer apply_effect(SteamAudioProcessor::SteamGlobalHolder* globals, IPLAudioBuffer& inBuffer);
   bool _isActive;
+
+  ReMutex _lock;
 
 
 public:

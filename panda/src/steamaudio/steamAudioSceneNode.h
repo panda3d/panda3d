@@ -17,6 +17,8 @@
 #include "pvector.h"
 #include "pmap.h"
 
+#include "reMutex.h"
+
 #include "pandaNode.h"
 #include "geom.h"
 #include "nodePath.h"
@@ -65,6 +67,8 @@ protected:
 
   typedef pmap<std::string, IPLMaterial> SteamMaterials;
   SteamMaterials _materials;
+
+  ReMutex _lock;
 
 private:
   typedef std::pair<Geom*, IPLMaterial> meshBuildArg;

@@ -11,6 +11,7 @@
  */
 
 #include "pandabase.h"
+#include "reMutexHolder.h"
 
 #include "steamDirectEffect.h"
 
@@ -45,7 +46,7 @@ SteamDirectEffect() :
   _occlusion(SAD_USER),
   _occAmnt(0.4f),
 
-  _transmission(SAD_USER)
+  _transmission(SAD_USER),
 {
   _air_eq[0] = 0.9f;
   _air_eq[1] = 0.7f;
@@ -67,6 +68,8 @@ SteamDirectEffect::
 **/
 void SteamDirectEffect::
 get_render_flags(SteamAudioProcessor::source_properties* source, bool is_listener) {
+  ReMutexHolder holder(_lock);
+
   source->inputs.flags = IPLSimulationFlags(source->inputs.flags | IPL_SIMULATIONFLAGS_DIRECT);
 
   //Set flags for calculations
@@ -104,6 +107,8 @@ get_render_flags(SteamAudioProcessor::source_properties* source, bool is_listene
 **/
 IPLAudioBuffer SteamDirectEffect::
 apply_effect(SteamAudioProcessor::SteamGlobalHolder *globals, IPLAudioBuffer& inBuffer) {
+  ReMutexHolder holder(_lock);
+
   IPLContext* context = globals->_steam_context;
 
   IPLAudioBuffer outBuffer = IPLAudioBuffer{};
@@ -198,13 +203,13 @@ apply_effect(SteamAudioProcessor::SteamGlobalHolder *globals, IPLAudioBuffer& in
 //Distance Attenuation
 
 /**
-*SAD_DISABLED,//don't use this sub-effect
-*SAD_GENERATE,//automatically generate values
-*SAD_USER//use user-provided values
+* SAD_DISABLED,//don't use this sub-effect
+* SAD_GENERATE,//automatically generate values
+* SAD_USER//use user-provided values
 **/
 void SteamDirectEffect::
-set_distance_attenuation(unsigned short state)
-{
+set_distance_attenuation(unsigned short state) {
+  ReMutexHolder holder(_lock);
   _dist_atten = state;
 }
 
@@ -220,15 +225,14 @@ get_distance_attenuation() {
 *Mannualy sets the ammount of distance attenuation.
 **/
 void SteamDirectEffect::
-set_distance_attenuation_amount(float val)
-{
+set_distance_attenuation_amount(float val) {
+  ReMutexHolder holder(_lock);
   _dist_atten_amnt = val;
   _dist_atten = SAD_USER;
 }
 
 /**
-*TODO:: This function doesn't actually give the generated value if we are in SAD_GENERATE mode.
-* That could be useful for people looking to bake information or make ai react to sounds and such.
+* 
 **/
 float SteamDirectEffect::
 get_distance_attenuation_amount() {
@@ -238,13 +242,13 @@ get_distance_attenuation_amount() {
 //Air Absorption
 
 /**
-*SAD_DISABLED,//don't use this sub-effect
-*SAD_GENERATE,//automatically generate values
-*SAD_USER//use user-provided values
+* SAD_DISABLED,//don't use this sub-effect
+* SAD_GENERATE,//automatically generate values
+* SAD_USER//use user-provided values
 **/
 void SteamDirectEffect::
-set_air_absorption(unsigned short state)
-{
+set_air_absorption(unsigned short state) {
+  ReMutexHolder holder(_lock);
   _air_absorb = state;
 }
 
@@ -260,8 +264,8 @@ get_air_absorption() {
 *
 **/
 void SteamDirectEffect::
-set_air_eq(float val1, float val2, float val3)
-{
+set_air_eq(float val1, float val2, float val3) {
+  ReMutexHolder holder(_lock);
   _air_eq[0] = val1;
   _air_eq[1] = val2;
   _air_eq[2] = val3;
@@ -284,13 +288,13 @@ get_air_eq() {
 //Directivity
 
 /**
-*SAD_DISABLED,//don't use this sub-effect
-*SAD_GENERATE,//automatically generate values
-*SAD_USER//use user-provided values
+* SAD_DISABLED,//don't use this sub-effect
+* SAD_GENERATE,//automatically generate values
+* SAD_USER//use user-provided values
 **/
 void SteamDirectEffect::
-set_directivity(unsigned short state)
-{
+set_directivity(unsigned short state) {
+  ReMutexHolder holder(_lock);
   _dist_atten = state;
 }
 
@@ -306,8 +310,8 @@ get_directivity() {
 *
 **/
 void SteamDirectEffect::
-configure_directivity(float directivity_amnt, float dipole_amnt, float dipole_pwr)
-{
+configure_directivity(float directivity_amnt, float dipole_amnt, float dipole_pwr) {
+  ReMutexHolder holder(_lock);
   _directivity_amnt = directivity_amnt;
   _dipole_amnt = dipole_amnt;
   _dipole_pwr = dipole_pwr;
@@ -341,18 +345,14 @@ get_dipole_pwr() {
 //Occlusion
 
 /**
-*SAD_DISABLED,//don't use this sub-effect
-*SAD_USER//use user-provided values
-*
-* At this time, SAD_GENERATE defaults to SAD_DISABLED as there is no way
-* to supply scene geometry to the simulator.
+* SAD_DISABLED,//don't use this sub-effect
+* SAD_GENERATE,//automatically generate values
+* SAD_USER//use user-provided values
 **/
 void SteamDirectEffect::
 set_occlusion(unsigned short state) {
-  if (state == SAD_GENERATE) {//generating occlusion data requires a scene simulation. When a scene class is implemented, make this check more intellegent.
-    _occlusion = SAD_DISABLED;
-  }
-  else { _occlusion = state; }
+  ReMutexHolder holder(_lock);
+  _occlusion = state;
 }
 
 /**
@@ -367,8 +367,8 @@ get_occlusion() {
 *
 **/
 void SteamDirectEffect::
-set_occlusion_amount(float val)
-{
+set_occlusion_amount(float val) {
+  ReMutexHolder holder(_lock);
   _occAmnt = val;
   _occlusion = SAD_USER;
 }
@@ -388,10 +388,8 @@ get_occlusion_ammount() {
 **/
 void SteamDirectEffect::
 set_transmission(unsigned short state) {
-  if (state == SAD_GENERATE) {//generating transmission data requires a scene simulation. When a scene class is implemented, make this check more intellegent.
-    _transmission = SAD_DISABLED;
-  }
-  else { _transmission = state; }
+  ReMutexHolder holder(_lock);
+  _transmission = state;
 }
 
 /**
@@ -406,8 +404,8 @@ get_transmission() {
 *
 **/
 void SteamDirectEffect::
-set_transmission_eq(float val1, float val2, float val3)
-{
+set_transmission_eq(float val1, float val2, float val3) {
+  ReMutexHolder holder(_lock);
   _trans_amnt[0] = val1;
   _trans_amnt[1] = val2;
   _trans_amnt[2] = val3;

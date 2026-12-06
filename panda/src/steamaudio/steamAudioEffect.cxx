@@ -11,6 +11,7 @@
  */
 
 #include "pandabase.h"
+#include "reMutexHolder.h"
 
 #include "steamAudioEffect.h"
 
@@ -28,7 +29,8 @@ TypeHandle SteamAudioEffect::_type_handle;
 **/
 SteamAudioEffect::
 SteamAudioEffect() :
-  _isActive(true)
+  _isActive(true),
+  _lock("SteamAudioEffect::_lock"),
 {
 
 }
@@ -46,6 +48,7 @@ SteamAudioEffect::
 **/
 void SteamAudioEffect::
 set_active(bool val) {
+  ReMutexHolder holder(_lock);
   _isActive = val;
 }
 
@@ -74,6 +77,7 @@ get_render_flags(SteamAudioProcessor::source_properties* source, bool is_listene
 **/
 IPLAudioBuffer SteamAudioEffect::
 apply_effect(SteamAudioProcessor::SteamGlobalHolder *globals, IPLAudioBuffer& inBuffer) {
+  //Don't bother locking, this is both a dummy function and it doesn't actually modify data
   IPLAudioBuffer outBuffer = IPLAudioBuffer{};
   iplAudioBufferAllocate(*globals->_steam_context, globals->_channels, globals->_samples, &outBuffer);
   return outBuffer;

@@ -22,6 +22,7 @@
 #include "pvector.h"
 
 #include "pta_LVecBase3.h"
+#include "reMutex.h"
 
 #include "nodePath.h"
 
@@ -148,7 +149,6 @@ protected:
   source_properties _listener;
 
 private:
-
   //effects
   typedef pvector<PT(SteamAudioEffect)> SAEffects;//not ideal to use regular pointers instead of PT, but my hand is forced
   SAEffects _steam_effects;//these need to be defined here to have access to steamAudioEffect.h
@@ -159,6 +159,9 @@ private:
 
   //output
   pvector<int16_t> output_samples;
+
+  //reMutex
+  ReMutex _lock;//I think a full ReMutex is better, as this is a prime canidate for using threads
 
 public:
   //delete copy operations

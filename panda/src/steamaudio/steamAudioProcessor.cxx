@@ -14,6 +14,7 @@
 #include "steamAudioEffect.h"
 #include "steamAudioSceneNode.h"
 
+#include "reMutexHolder.h"
 #include "userDataAudio.h"
 #include "lmatrix.h"
 #include "coordinateSystem.h"
@@ -46,7 +47,8 @@ IPLContext SteamAudioProcessor::_steamContext = IPLContext{};//temporary and inv
 * _frame_size cannot be larger than 4096.
 **/
 SteamAudioProcessor::
-SteamAudioProcessor()
+SteamAudioProcessor() :
+  _lock("SteamAudioProcessor::_lock")
 {
   _frame_size = 512;
   _sample_rate = 44100;
@@ -113,6 +115,7 @@ sa_coordinate_transform(float x1, float y1, float z1, IPLVector3& vals) {
 **/
 bool SteamAudioProcessor::
 make_source(std::string source_name) {
+  ReMutexHolder holder(_lock);
   if ((_sources.count(source_name) < 1) && _sources.max_size() > _sources.size()) {
     _sources.emplace(source_name, std::make_unique<source_properties>(&_simulator));
       return true;
@@ -128,12 +131,14 @@ make_source(std::string source_name) {
 **/
 void SteamAudioProcessor::
 set_source_transform(std::string source_name, const LVecBase3& pos) {
+  ReMutexHolder holder(_lock);
   sa_coordinate_transform(pos.get_x(), pos.get_y(), pos.get_z(), _sources[source_name]->sourcePos);
   _sources[source_name]->sourceCoord.origin = _sources[source_name]->sourcePos;
 }
 
 void SteamAudioProcessor::
 set_listener_transform(const LVecBase3& pos) {
+  ReMutexHolder holder(_lock);
   sa_coordinate_transform(pos.get_x(), pos.get_y(), pos.get_z(), _listener.sourcePos);
   _listener.sourceCoord.origin = _listener.sourcePos;
 }
@@ -159,6 +164,7 @@ get_num_sources() {
 **/
 void SteamAudioProcessor::
 clear_all_sources() {
+  ReMutexHolder holder(_lock);
   for (auto s = _sources.begin(); s != _sources.end(); s++) {
     s->second->destroy();
   }
@@ -179,6 +185,8 @@ clear_all_sources() {
 **/
 void SteamAudioProcessor::
 buffer_audio(MovieAudioCursor& cursor, std::string source, int silenceOffset) {
+  ReMutexHolder holder(_lock);
+
   int numChannels = cursor.audio_channels();
   int cursorRate = cursor.audio_rate();
 
@@ -284,6 +292,7 @@ get_sample_rate() {
 **/
 void SteamAudioProcessor::
 force_simulator_commit() {
+  ReMutexHolder holder(_lock);
   iplSimulatorCommit(_simulator);
 }
 
@@ -293,6 +302,7 @@ force_simulator_commit() {
 */
 int SteamAudioProcessor::
 add_steam_audio_effect(SteamAudioEffect& effect) {
+  ReMutexHolder holder(_lock);
   _steam_effects.push_back(&effect);
   SAEffects::iterator i = std::find(_steam_effects.begin(), _steam_effects.end(), &effect);
   return int(i - _steam_effects.begin());
@@ -331,6 +341,8 @@ get_steam_audio_effect(int index) {
 */
 bool SteamAudioProcessor::
 remove_steam_audio_effect(int index) {
+  ReMutexHolder holder(_lock);
+
   if (!_steam_effects.empty() && !(index > _steam_effects.size())) {
     _steam_effects.erase(_steam_effects.begin() + index);
     return true;
@@ -342,6 +354,8 @@ remove_steam_audio_effect(int index) {
 
 bool SteamAudioProcessor::
 remove_steam_audio_effect(SteamAudioEffect& effect) {
+  ReMutexHolder holder(_lock);
+
   int i = find_steam_audio_effect(effect);
   if (i == -1) {
     return false;
@@ -369,6 +383,7 @@ remove_steam_audio_effect(SteamAudioEffect& effect) {
 **/
 void SteamAudioProcessor::
 render_effects(SteamAudioSceneNode& scene, const NodePath& root) {
+  ReMutexHolder holder(_lock);
 
   if (_buffers.size() <= 0) {//Set output to silence if we have no data
     output_samples.clear();
