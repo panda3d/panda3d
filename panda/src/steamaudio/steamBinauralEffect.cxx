@@ -21,6 +21,8 @@
 #include <phonon.h>
 
 TypeHandle SteamBinauralEffect::_type_handle;
+bool SteamBinauralEffect::_htrf_loaded = false;
+IPLHRTF SteamBinauralEffect::_hrtf = nullptr;//head relative transfer function
 
 //vars
 

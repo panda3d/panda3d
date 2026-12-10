@@ -78,11 +78,11 @@ PUBLISHED:
   int get_sample_rate();
 
   //effects
-  int add_steam_audio_effect(SteamAudioEffect& effect);
-  int find_steam_audio_effect(SteamAudioEffect& effect);
-  SteamAudioEffect get_steam_audio_effect(int index);
+  int add_steam_audio_effect(SteamAudioEffect* effect);
+  int find_steam_audio_effect(SteamAudioEffect* effect);
+  SteamAudioEffect* get_steam_audio_effect(int index);
   bool remove_steam_audio_effect(int index);
-  bool remove_steam_audio_effect(SteamAudioEffect& effect);
+  bool remove_steam_audio_effect(SteamAudioEffect* effect);
   //TODO::add a method to commit effect mask changes
 
 protected:

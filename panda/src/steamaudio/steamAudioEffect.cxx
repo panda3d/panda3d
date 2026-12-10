@@ -30,7 +30,7 @@ TypeHandle SteamAudioEffect::_type_handle;
 SteamAudioEffect::
 SteamAudioEffect() :
   _isActive(true),
-  _lock("SteamAudioEffect::_lock"),
+  _lock("SteamAudioEffect::_lock")
 {
 
 }

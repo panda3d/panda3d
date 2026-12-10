@@ -46,7 +46,7 @@ SteamDirectEffect() :
   _occlusion(SAD_USER),
   _occAmnt(0.4f),
 
-  _transmission(SAD_USER),
+  _transmission(SAD_USER)
 {
   _air_eq[0] = 0.9f;
   _air_eq[1] = 0.7f;

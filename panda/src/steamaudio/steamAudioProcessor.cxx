@@ -216,14 +216,14 @@ buffer_audio(MovieAudioCursor& cursor, std::string source, int silenceOffset) {
     }
   }
   else {//samples are interleaved, deinterleaving
-    for (unsigned int i = 0; i < numInptSamples * 2; i += 2) {
+    for (int i = 0; i < numInptSamples * 2; i += 2) {
       channel1[i] = static_cast<float>(rawSamples[i]) * sixteenToThirtyTwoScale;
       channel2[i] = static_cast<float>(rawSamples[i + 1]) * sixteenToThirtyTwoScale;
     }
   }
 
   if (resampleRatio != 1) {//source rate is different than our rate
-    for (unsigned int i = 0; i < numInptSamples; i++) {
+    for (int i = 0; i < numInptSamples; i++) {
       float j = static_cast<float>(i) / resampleRatio;//The actual index representing the timepoint we're attempting to get a sample for
       int j0 = floor(j);
       int j1 = j0 + 1;
@@ -251,7 +251,7 @@ buffer_audio(MovieAudioCursor& cursor, std::string source, int silenceOffset) {
     //Since this loop only goes up to _frame_size,
     //We don't copy more samples than we need even if we read extra samples for resampling.
 
-    if (i < silenceOffset) {
+    if ((int)i < silenceOffset) {
       newBuffer->buffer.data[0][i] = 0.0f;
 
       newBuffer->buffer.data[1][i] = 0.0f;
@@ -301,10 +301,10 @@ force_simulator_commit() {
 *Adds a SteamAudioEffect, and then returns it's index.
 */
 int SteamAudioProcessor::
-add_steam_audio_effect(SteamAudioEffect& effect) {
+add_steam_audio_effect(SteamAudioEffect* effect) {
   ReMutexHolder holder(_lock);
-  _steam_effects.push_back(&effect);
-  SAEffects::iterator i = std::find(_steam_effects.begin(), _steam_effects.end(), &effect);
+  _steam_effects.push_back(effect);
+  SAEffects::iterator i = std::find(_steam_effects.begin(), _steam_effects.end(), effect);
   return int(i - _steam_effects.begin());
 }
 
@@ -312,8 +312,8 @@ add_steam_audio_effect(SteamAudioEffect& effect) {
 *Returns the index of a SteamAudioEffect, or -1 if not found.
 */
 int SteamAudioProcessor::
-find_steam_audio_effect(SteamAudioEffect& effect) {
-  auto i = std::find(_steam_effects.begin(), _steam_effects.end(), &effect);
+find_steam_audio_effect(SteamAudioEffect* effect) {
+  auto i = std::find(_steam_effects.begin(), _steam_effects.end(), effect);
   if (i != _steam_effects.end()) {
     return i - _steam_effects.begin();
   }
@@ -324,15 +324,15 @@ find_steam_audio_effect(SteamAudioEffect& effect) {
 }
 
 /**
-*Returns the SteamAudioEffect at *index*, else returns a null effect.
+*Returns the SteamAudioEffect at *index*, else returns null if not found.
 */
-SteamAudioEffect SteamAudioProcessor::
+SteamAudioEffect* SteamAudioProcessor::
 get_steam_audio_effect(int index) {
   if (index < _steam_effects.size()) {
-    return *_steam_effects[index];
+    return _steam_effects[index];
   }
   else {
-    return SteamAudioEffect();
+    return nullptr;
   }
 }
 
@@ -343,7 +343,7 @@ bool SteamAudioProcessor::
 remove_steam_audio_effect(int index) {
   ReMutexHolder holder(_lock);
 
-  if (!_steam_effects.empty() && !(index > _steam_effects.size())) {
+  if (!_steam_effects.empty() && (index < _steam_effects.size())) {
     _steam_effects.erase(_steam_effects.begin() + index);
     return true;
   }
@@ -353,7 +353,7 @@ remove_steam_audio_effect(int index) {
 }
 
 bool SteamAudioProcessor::
-remove_steam_audio_effect(SteamAudioEffect& effect) {
+remove_steam_audio_effect(SteamAudioEffect* effect) {
   ReMutexHolder holder(_lock);
 
   int i = find_steam_audio_effect(effect);
@@ -398,24 +398,24 @@ render_effects(SteamAudioSceneNode& scene, const NodePath& root) {
   //prepare scene for rendering
   pvector<IPLInstancedMesh> instancedMeshes{};
 
-  LMatrix4f to_steam = LMatrix4f.convert_mat(get_default_coordinate_system(), CS_yup_left);
-  LMatrix4f from_steam = LMatrix4f.convert_mat(CS_yup_left, get_default_coordinate_system());
+  LMatrix4f to_steam = LMatrix4f::convert_mat(get_default_coordinate_system(), CS_yup_left);
+  LMatrix4f from_steam = LMatrix4f::convert_mat(CS_yup_left, get_default_coordinate_system());
 
   NodePathCollection sceneNodeCollection = root.find_all_matches("**/+SteamAudioSceneNode");
   for (auto i = 0; i < sceneNodeCollection.get_num_paths(); ++i) {
-    NodePath np = sceneNodeCollection.get_node(i)
-    if (np.node() == scene) return;
+    NodePath np = sceneNodeCollection.get_path(i);
+    if (np.node() == &scene) return;
     LMatrix4f steamTransform = from_steam * np.get_mat()* to_steam;
 
-    IPLMatrix4x4 transform = {
+    IPLMatrix4x4 transform = { {
       {steamTransform[0][0], steamTransform[0][1], steamTransform[0][2], steamTransform[0][3],},
       {steamTransform[1][0], steamTransform[1][1], steamTransform[1][2], steamTransform[1][3],},
       {steamTransform[2][0], steamTransform[2][1], steamTransform[2][2], steamTransform[2][3],},
-      {steamTransform[3][0], steamTransform[3][1], steamTransform[3][2], steamTransform[3][3],},
-    };
+      {steamTransform[3][0], steamTransform[3][1], steamTransform[3][2], steamTransform[3][3],}
+    } };
 
     IPLInstancedMeshSettings instancedMeshSettings{};
-    instancedMeshSettings.subScene = np.node()._scene;
+    instancedMeshSettings.subScene = ((SteamAudioSceneNode*)np.node())->_scene;
     instancedMeshSettings.transform = transform;
 
     IPLInstancedMesh instancedMesh = nullptr;

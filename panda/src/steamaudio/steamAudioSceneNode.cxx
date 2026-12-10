@@ -47,7 +47,7 @@ TypeHandle SteamAudioSceneNode::_type_handle;
 SteamAudioSceneNode::
 SteamAudioSceneNode(std::string name) :
   PandaNode(name),
-  _lock("SteamAudioSceneNode::_lock"),
+  _lock("SteamAudioSceneNode::_lock")
 {
   IPLSceneSettings sceneSettings{};
   sceneSettings.type = IPL_SCENETYPE_DEFAULT;
@@ -76,7 +76,7 @@ SteamAudioSceneNode::
 SteamAudioSceneNode::
 SteamAudioSceneNode(const SteamAudioSceneNode& copy) :
   PandaNode(copy),
-  _lock("SteamAudioSceneNode::_lock"),
+  _lock("SteamAudioSceneNode::_lock")
 {//Note: Use serialization when implementing this
   //Ensure Steam Audio Context exists
   if (!(SteamAudioProcessor::_steam_audio_active)) {
@@ -157,7 +157,7 @@ build_mesh(meshBuildArgs args, LMatrix4 transform) {
     for (int i = 0; i < materials.size(); i++) {
       if (
         materials[i].absorption[0] == argMat.absorption[0] && materials[i].absorption[1] == argMat.absorption[1] && materials[i].absorption[2] == argMat.absorption[2] &&
-        materials[i].scattering = argMat.scattering &&
+        materials[i].scattering == argMat.scattering &&
         materials[i].transmission[0] == argMat.transmission[0] && materials[i].transmission[1] == argMat.transmission[1] && materials[i].transmission[2] == argMat.transmission[2]
         ) {
         matSlot = i;
@@ -283,7 +283,7 @@ add_scene_by_texture_name(NodePath root) {
     IPLStaticMesh mesh = build_mesh(args, root.get_mat(geomNodeCollection.get_path(i)));
 
     iplStaticMeshAdd(mesh, _scene);
-    iplStaticMeshRelease(&mesh)
+    iplStaticMeshRelease(&mesh);
   }
 
   iplSceneCommit(_scene);
@@ -310,7 +310,7 @@ write_datagram(BamWriter* manager, Datagram& dg) {
   IPLSerializedObject serializedScene = nullptr;
   iplSerializedObjectCreate(SteamAudioProcessor::_steamContext, &soSettings, &serializedScene);
 
-  iplSceneSave(copy._scene, serializedScene);
+  iplSceneSave(_scene, serializedScene);
 
   IPLbyte* data = iplSerializedObjectGetData(serializedScene);
   IPLsize size = iplSerializedObjectGetSize(serializedScene);

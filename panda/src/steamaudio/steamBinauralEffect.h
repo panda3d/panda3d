@@ -52,8 +52,8 @@ protected:
   //TODO:: allow this class to use a scene to run spatial simulations.
 
 private:
-  static bool _htrf_loaded = false;
-  static IPLHRTF _hrtf = nullptr;//head relative transfer function
+  static bool _htrf_loaded;
+  static IPLHRTF _hrtf;//head relative transfer function
 
   int _frame_size;
   int _sample_rate;
