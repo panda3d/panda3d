@@ -217,9 +217,9 @@ buffer_audio(MovieAudioCursor& cursor, std::string source, int silenceOffset) {
     }
   }
   else {//samples are interleaved, deinterleaving
-    for (int i = 0; i < numInptSamples * 2; i += 2) {
-      channel1[i] = static_cast<float>(rawSamples[i]) * sixteenToThirtyTwoScale;
-      channel2[i] = static_cast<float>(rawSamples[i + 1]) * sixteenToThirtyTwoScale;
+    for (int i = 0; i < numInptSamples; i++) {
+      channel1[i] = static_cast<float>(rawSamples[i * 2]) * sixteenToThirtyTwoScale;
+      channel2[i] = static_cast<float>(rawSamples[(i * 2) + 1]) * sixteenToThirtyTwoScale;
     }
   }
 
@@ -388,7 +388,7 @@ render_effects(SteamAudioSceneNode& scene, const NodePath& root) {
 
   if (_buffers.size() <= 0) {//Set output to silence if we have no data
     output_samples.clear();
-    unsigned int outputSize = output_samples.size();
+    unsigned int outputSize = 0;
     while (outputSize < _frame_size) {//Push back silence to meet frame size
       output_samples.push_back(0);
       outputSize++;
@@ -492,8 +492,8 @@ render_effects(SteamAudioSceneNode& scene, const NodePath& root) {
       //TODO::continue if effect mask does not match any bits of source mask
       IPLAudioBuffer result = _steam_effects[e2]->apply_effect(&globals, (*b1)->buffer);
 
-      int sampleNum = int((*b1)->buffer.numSamples);
-      for (auto i = 0; i < 2; i++) {//i < 2 because we use 2 channels internally, ALWAYS
+      //int sampleNum = int((*b1)->buffer.numSamples);
+      for (auto i = 0; i < _frame_size; i++) {
         //delete *b1->buffer.data[i];
         (*b1)->buffer.data[0][i] = result.data[0][i];
         (*b1)->buffer.data[1][i] = result.data[1][i];

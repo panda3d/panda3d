@@ -192,7 +192,6 @@ apply_effect(SteamAudioProcessor::SteamGlobalHolder *globals, IPLAudioBuffer& in
     }
   }
 
-
   iplDirectEffectApply(effect, &params, &inBuffer, &outBuffer);
 
   iplDirectEffectRelease(&effect);
