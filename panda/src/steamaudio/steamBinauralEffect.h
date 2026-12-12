@@ -23,6 +23,11 @@
 
 #include <phonon.h>
 
+ /**
+ * This class is responsible for spatializing audio in steam audio.
+ * It is very expensive to instantiate this, so it's reccomended to have this be a global effect created
+ * when your audio system is created.
+ **/
 class EXPCL_STEAM_AUDIO SteamBinauralEffect : public SteamAudioEffect {
 
   friend class SteamAudioProcessor;
@@ -52,8 +57,7 @@ protected:
   //TODO:: allow this class to use a scene to run spatial simulations.
 
 private:
-  static bool _htrf_loaded;
-  static IPLHRTF _hrtf;//head relative transfer function
+  IPLHRTF _hrtf;//head relative transfer function
 
   IPLint32 _frame_size;
   IPLint32 _sample_rate;

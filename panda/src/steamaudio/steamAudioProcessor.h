@@ -42,7 +42,7 @@ class SteamBinauralEffect;
 class SteamAudioSceneNode;
 
 /**
-*This class is what processes audio data and applies steam audio effects.
+* This class is what processes audio data and applies steam audio effects.
 **/
 class EXPCL_STEAM_AUDIO SteamAudioProcessor : public TypedReferenceCount {
 PUBLISHED:

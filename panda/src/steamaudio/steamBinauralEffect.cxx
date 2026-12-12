@@ -21,8 +21,6 @@
 #include <phonon.h>
 
 TypeHandle SteamBinauralEffect::_type_handle;
-bool SteamBinauralEffect::_htrf_loaded = false;
-IPLHRTF SteamBinauralEffect::_hrtf = nullptr;//head relative transfer function
 
 //vars
 
@@ -33,6 +31,8 @@ IPLHRTF SteamBinauralEffect::_hrtf = nullptr;//head relative transfer function
 * Note that this class needs additional information while initializing. This is because one step of the process of spatializing audio is quite costly,
 * so we do it here during construction rather than freeze the audio processing thread.
 * To use this effect properly, ensure that you are passing the same frame_rate and sample_rate that you use for your processor.
+* Creating the HRTF this effect uses internally is very time-expensive, so it's reccomended that you avoid creating instances of this on the fly.
+* TODO:: it might be valuable to provide a system for caching different hrtfs on the fly.
 **/
 SteamBinauralEffect::
 SteamBinauralEffect(int frame_size, int sample_rate) :
@@ -43,28 +43,24 @@ SteamBinauralEffect(int frame_size, int sample_rate) :
 
   _spatial_blend = 1.0f;
 
-  if (!_htrf_loaded) {
-    //Ensure Steam Audio Context exists
-    if (!(SteamAudioProcessor::_steam_audio_active)) {
-      SteamAudioProcessor tempProc = SteamAudioProcessor();
-    }
-
-    //create audio settings
-    IPLAudioSettings audioSettings{};
-    audioSettings.samplingRate = sample_rate;
-    audioSettings.frameSize = frame_size; // the size of audio buffers we intend to process
-
-    _frame_size = frame_size;
-    _sample_rate = sample_rate;
-
-    //Construct the HRTF
-    IPLHRTFSettings hrtfSettings{};
-    hrtfSettings.type = IPL_HRTFTYPE_DEFAULT;
-
-    iplHRTFCreate(SteamAudioProcessor::_steamContext, &audioSettings, &hrtfSettings, &_hrtf);
-
-    _htrf_loaded = true;
+  //Ensure Steam Audio Context exists
+  if (!(SteamAudioProcessor::_steam_audio_active)) {
+    SteamAudioProcessor tempProc = SteamAudioProcessor();
   }
+
+  //create audio settings
+  IPLAudioSettings audioSettings{};
+  audioSettings.samplingRate = sample_rate;
+  audioSettings.frameSize = frame_size; // the size of audio buffers we intend to process
+
+  _frame_size = frame_size;
+  _sample_rate = sample_rate;
+
+  //Construct the HRTF
+  IPLHRTFSettings hrtfSettings{};
+  hrtfSettings.type = IPL_HRTFTYPE_DEFAULT;
+
+  iplHRTFCreate(SteamAudioProcessor::_steamContext, &audioSettings, &hrtfSettings, &_hrtf);
 }
 
 /**
@@ -72,9 +68,9 @@ SteamBinauralEffect(int frame_size, int sample_rate) :
 **/
 SteamBinauralEffect::
 SteamBinauralEffect() :
-  SteamAudioEffect()
+  SteamBinauralEffect(512, 44100)
 {
-  SteamBinauralEffect(512, 44100);
+  
 }
 
 /**
