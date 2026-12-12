@@ -109,16 +109,16 @@ IPLAudioBuffer SteamDirectEffect::
 apply_effect(SteamAudioProcessor::SteamGlobalHolder *globals, IPLAudioBuffer& inBuffer) {
   ReMutexHolder holder(_lock);
 
-  IPLContext* context = globals->_steam_context;
+  IPLContext context = globals->_steam_context;
 
   IPLAudioBuffer outBuffer = IPLAudioBuffer{};
-  iplAudioBufferAllocate(*globals->_steam_context, globals->_channels, globals->_samples, &outBuffer);
+  iplAudioBufferAllocate(context, globals->_channels, globals->_samples, &outBuffer);
 
   IPLDirectEffectSettings effectSettings{};
   effectSettings.numChannels = globals->_channels;
 
   IPLDirectEffect effect = nullptr;
-  iplDirectEffectCreate(*globals->_steam_context, globals->_audio_settings, &effectSettings, &effect);
+  iplDirectEffectCreate(context, globals->_audio_settings, &effectSettings, &effect);
 
   IPLDirectEffectParams params = globals->source->outputs.direct;
   params.flags = IPLDirectEffectFlags{};

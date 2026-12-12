@@ -147,23 +147,24 @@ apply_effect(SteamAudioProcessor::SteamGlobalHolder* globals, IPLAudioBuffer& in
   ReMutexHolder holder(_lock);
 
   IPLAudioBuffer outBuffer = IPLAudioBuffer{};
-  iplAudioBufferAllocate(*globals->_steam_context, globals->_channels, globals->_samples, &outBuffer);
+  iplAudioBufferAllocate(globals->_steam_context, globals->_channels, globals->_samples, &outBuffer);
 
   //check that this effect is correctly configured for this simulator
-  nassertr((_frame_size == globals->_audio_settings->frameSize) && (_sample_rate == globals->_audio_settings->samplingRate), outBuffer);
+  nassertr((_frame_size == globals->_audio_settings->frameSize), outBuffer);
+  nassertr((_sample_rate == globals->_audio_settings->samplingRate), outBuffer);
 
   //Construct the binaural effect
   IPLBinauralEffectSettings effectSettings{};
   effectSettings.hrtf = _hrtf;
 
   IPLBinauralEffect effect = nullptr;
-  iplBinauralEffectCreate(*globals->_steam_context, globals->_audio_settings, &effectSettings, &effect);
+  iplBinauralEffectCreate(globals->_steam_context, globals->_audio_settings, &effectSettings, &effect);
 
   //Set binaural parameters
   IPLBinauralEffectParams params{};
 
   if (_directionCalculation) {
-    params.direction = iplCalculateRelativeDirection(*globals->_steam_context, globals->source->sourcePos, globals->listenerPosition, globals->listener->sourceCoord.ahead, globals->listener->sourceCoord.up);
+    params.direction = iplCalculateRelativeDirection(globals->_steam_context, globals->source->sourcePos, globals->listenerPosition, globals->listener->sourceCoord.ahead, globals->listener->sourceCoord.up);
     //Todo::Set _direction from the calculated output
   }
   else {

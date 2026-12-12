@@ -79,6 +79,6 @@ IPLAudioBuffer SteamAudioEffect::
 apply_effect(SteamAudioProcessor::SteamGlobalHolder *globals, IPLAudioBuffer& inBuffer) {
   //Don't bother locking, this is both a dummy function and it doesn't actually modify data
   IPLAudioBuffer outBuffer = IPLAudioBuffer{};
-  iplAudioBufferAllocate(*globals->_steam_context, globals->_channels, globals->_samples, &outBuffer);
+  iplAudioBufferAllocate(globals->_steam_context, globals->_channels, globals->_samples, &outBuffer);
   return outBuffer;
 }

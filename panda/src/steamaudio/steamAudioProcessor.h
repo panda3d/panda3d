@@ -118,8 +118,8 @@ protected:
   class source_properties {
   public:
     source_properties();
-    source_properties(IPLSimulator* _simulator);
-    void initialize(IPLSimulator* _simulator);
+    source_properties(IPLSimulator _simulator);
+    void initialize(IPLSimulator _simulator);
     void destroy();
   private:
     source_properties(const SteamAudioProcessor&) = delete;
@@ -140,7 +140,7 @@ protected:
 
     bool source_invalidated;//if true, then the inputs for this source were changed and iplSourceSetInputs needs to be called on this source before the next simulation.
 
-    IPLSimulator* simulatorPointer;//Exists so the destructor can properly remove the source
+    IPLSimulator simulatorPointer;//Exists so the destructor can properly remove the source
   };
 
   typedef pmap<std::string, std::unique_ptr<source_properties>> Sources;
@@ -174,7 +174,7 @@ protected:
   struct SteamGlobalHolder {
   public:
     IPLAudioSettings* _audio_settings = nullptr;
-    IPLContext* _steam_context = nullptr;
+    IPLContext _steam_context = nullptr;
     //With the exception of listenerPosition, values below this point get set per buffer.
     int _channels = 0;
     int _samples = 0;

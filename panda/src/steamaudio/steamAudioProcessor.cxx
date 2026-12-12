@@ -77,7 +77,7 @@ SteamAudioProcessor() :
   _simulator = IPLSimulator{};
   iplSimulatorCreate(_steamContext, &_simulation_settings, &_simulator);
 
-  _listener.initialize(&_simulator);
+  _listener.initialize(_simulator);
 }
 
 SteamAudioProcessor::
@@ -95,7 +95,8 @@ SteamAudioProcessor::
   delete _audio_settings;
 
   iplSimulatorRelease(&_simulator);
-  iplContextRelease(&_steamContext);
+  //iplContextRelease(&_steamContext);//TODO:: if there actually is a situation where we want to destroy the context,
+  //add a function to do it there.
 }
 
 /**
@@ -117,7 +118,7 @@ bool SteamAudioProcessor::
 make_source(std::string source_name) {
   ReMutexHolder holder(_lock);
   if ((_sources.count(source_name) < 1) && _sources.max_size() > _sources.size()) {
-    _sources.emplace(source_name, std::make_unique<source_properties>(&_simulator));
+    _sources.emplace(source_name, std::make_unique<source_properties>(_simulator));
       return true;
   }
   else {
@@ -439,7 +440,7 @@ render_effects(SteamAudioSceneNode& scene, const NodePath& root) {
   //TODO:: remember to select if a reflection mixer is used based on the model!
   SteamGlobalHolder globals = SteamGlobalHolder{};
   globals._audio_settings = _audio_settings;
-  globals._steam_context = &_steamContext;
+  globals._steam_context = _steamContext;
   globals._channels = 2;
   globals._samples = _frame_size;
   globals.listenerPosition = _listener.sourcePos;
@@ -607,12 +608,14 @@ source_properties() : source{}, source_invalidated(false), simulatorPointer(null
 }
 
 SteamAudioProcessor::source_properties::
-source_properties(IPLSimulator* _simulator) {
+source_properties(IPLSimulator _simulator) :
+  source_properties()
+{
   initialize(_simulator);
 }
 
 void SteamAudioProcessor::source_properties::
-initialize(IPLSimulator* _simulator) {
+initialize(IPLSimulator _simulator) {
   simulatorPointer = _simulator;
 
   sourcePos = IPLVector3{0.0f,0.0f,0.0f};
@@ -629,19 +632,19 @@ initialize(IPLSimulator* _simulator) {
 
   IPLSourceSettings sourceSettings{};
   sourceSettings.flags = IPLSimulationFlags(IPL_SIMULATIONFLAGS_DIRECT | IPL_SIMULATIONFLAGS_REFLECTIONS | IPL_SIMULATIONFLAGS_PATHING);
-  iplSourceCreate(*_simulator, &sourceSettings, &source);
+  iplSourceCreate(_simulator, &sourceSettings, &source);
 
   inputs = IPLSimulationInputs{};
   outputs = IPLSimulationOutputs{};
   //flags are set when a source is added or modified.
   inputs.source = sourceCoord;
 
-  iplSourceAdd(source, *_simulator);
-  iplSimulatorCommit(*_simulator);
+  iplSourceAdd(source, _simulator);
+  iplSimulatorCommit(_simulator);
 }
 
 void SteamAudioProcessor::source_properties::
 destroy() {
-  iplSourceRemove(source, *simulatorPointer);
+  iplSourceRemove(source, simulatorPointer);
   iplSourceRelease(&source);
 }

@@ -55,8 +55,8 @@ private:
   static bool _htrf_loaded;
   static IPLHRTF _hrtf;//head relative transfer function
 
-  int _frame_size;
-  int _sample_rate;
+  IPLint32 _frame_size;
+  IPLint32 _sample_rate;
 
 public:
   static TypeHandle get_class_type() {

@@ -154,13 +154,13 @@ build_mesh(meshBuildArgs args, LMatrix4 transform) {
     int matSlot = 0;
 
     bool matFound = false;
-    for (int i = 0; i < materials.size(); i++) {
+    for (int m = 0; m < materials.size(); m++) {
       if (
-        materials[i].absorption[0] == argMat.absorption[0] && materials[i].absorption[1] == argMat.absorption[1] && materials[i].absorption[2] == argMat.absorption[2] &&
-        materials[i].scattering == argMat.scattering &&
-        materials[i].transmission[0] == argMat.transmission[0] && materials[i].transmission[1] == argMat.transmission[1] && materials[i].transmission[2] == argMat.transmission[2]
+        materials[m].absorption[0] == argMat.absorption[0] && materials[m].absorption[1] == argMat.absorption[1] && materials[m].absorption[2] == argMat.absorption[2] &&
+        materials[m].scattering == argMat.scattering &&
+        materials[m].transmission[0] == argMat.transmission[0] && materials[m].transmission[1] == argMat.transmission[1] && materials[m].transmission[2] == argMat.transmission[2]
         ) {
-        matSlot = i;
+        matSlot = m;
         matFound = true;
         break;
       }
@@ -169,13 +169,12 @@ build_mesh(meshBuildArgs args, LMatrix4 transform) {
       materials.push_back(argMat);
       matSlot = materials.size() - 1;
     }
-    materialIndices.push_back(matSlot);
 
     //Make Triangles
     //This might seem counter-intuitive to do before we record the vertex positions;
     //But this lets us increment numFoundVerts while processing verticies, so we can keep triangle references matched with their origin.
     //Since we're rolling multiple geoms into one IPLStaticMesh
-    for (auto i = 0; i < args[i].first->get_num_primitives(); ++i) {
+    for (auto p = 0; p < args[i].first->get_num_primitives(); ++p) {
       CPT(GeomPrimitive) prim = args[i].first->get_primitive(i)->decompose();
 
       if (prim->get_primitive_type() != GeomEnums::PT_polygons) {//Probably line segments, return
@@ -183,7 +182,8 @@ build_mesh(meshBuildArgs args, LMatrix4 transform) {
       }
 
       for (auto j = 0; j < prim->get_num_vertices(); j += 3) {
-        triangles.push_back({ j + numFoundVerts, j + 1 + numFoundVerts, j + 2 + numFoundVerts });
+        triangles.push_back({ prim->get_vertex(j) + numFoundVerts, prim->get_vertex(j + 1) + numFoundVerts, prim->get_vertex(j + 2) + numFoundVerts });
+        materialIndices.push_back(matSlot);//We need to push back per triangle
       }
     }
 
@@ -195,7 +195,7 @@ build_mesh(meshBuildArgs args, LMatrix4 transform) {
       LVector3 v = vertex.get_data3();
 
       
-      v = (LVector3)(transform.xform_vec(v));
+      v = (LVector3)(transform.xform_point(v));
       
 
       vertices.push_back({ v.get_x(), v.get_z(), -v.get_y() });
