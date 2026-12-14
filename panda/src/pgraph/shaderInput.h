@@ -119,7 +119,11 @@ PUBLISHED:
   INLINE const LVecBase4 &get_vector() const;
   INLINE const Shader::ShaderPtrData &get_ptr() const;
 
+#ifdef CPPPARSER
+  NodePath get_nodepath() const;
+#else
   const NodePath &get_nodepath() const;
+#endif
   Texture *get_texture() const;
   const SamplerState &get_sampler() const;
 

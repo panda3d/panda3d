@@ -30,7 +30,13 @@ PUBLISHED:
   INLINE ParamNodePath(NodePath &&node_path) noexcept;
 
   INLINE virtual TypeHandle get_value_type() const;
+#ifdef CPPPARSER
+  // Return a copy to Python, so that it doesn't reference the internal
+  // NodePath of a ParamNodePath that may be destroyed.
+  INLINE NodePath get_value() const;
+#else
   INLINE const NodePath &get_value() const;
+#endif
 
   virtual void output(std::ostream &out) const;
 
