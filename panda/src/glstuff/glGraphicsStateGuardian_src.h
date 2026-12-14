@@ -490,6 +490,7 @@ protected:
   INLINE bool is_at_least_gles_version(int major_version, int minor_version) const;
   void *get_extension_func(const char *name);
   virtual void *do_get_extension_func(const char *name);
+  virtual bool may_support_cg_shaders();
 
   virtual void reissue_transforms();
 
