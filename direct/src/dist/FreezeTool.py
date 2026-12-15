@@ -739,6 +739,7 @@ LC_SYMTAB = 0x02
 LC_DYSYMTAB = 0x0B
 LC_FUNCTION_STARTS = 0x26
 LC_DATA_IN_CODE = 0x29
+LC_CODE_SIGNATURE = 0x1D
 
 lc_layouts = {
     LC_SEGMENT_64: '<II16sQQQQIIII',
@@ -747,6 +748,7 @@ lc_layouts = {
     LC_DYSYMTAB: '<IIIIIIIIIIIIIIIIIIII',
     LC_FUNCTION_STARTS: '<IIII',
     LC_DATA_IN_CODE: '<IIII',
+    LC_CODE_SIGNATURE: '<IIII',
 }
 
 # All of our modifications involve sliding some offsets, since we need to insert
@@ -760,6 +762,7 @@ lc_indices_to_slide = {
     LC_DYSYMTAB: [14],
     LC_FUNCTION_STARTS: [2],
     LC_DATA_IN_CODE: [2],
+    LC_CODE_SIGNATURE: [2],
 }
 
 
