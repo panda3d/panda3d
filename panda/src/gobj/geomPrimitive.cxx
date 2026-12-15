@@ -2179,9 +2179,58 @@ write_datagram(BamWriter *manager, Datagram &dg) {
  */
 void GeomPrimitive::
 finalize(BamReader *manager) {
-  const GeomVertexArrayData *vertices = get_vertices();
+  CPT(GeomVertexArrayData) vertices = get_vertices();
   if (vertices != nullptr) {
-    set_usage_hint(vertices->get_usage_hint());
+    // Make sure the index data is finalized first, so that its format is
+    // registered and its data has been endian-swapped, if necessary.
+    manager->finalize_now((GeomVertexArrayData *)vertices.p());
+  }
+
+  CDWriter cdata(_cycler, true);
+
+  if (vertices != nullptr) {
+    cdata->_modified = Geom::get_next_modified();
+    cdata->_usage_hint = vertices->get_usage_hint();
+
+    // If not -1, _num_vertices limits the number of indices used, which can't
+    // be more than the number of indices in the array.
+    int num_rows = vertices->get_num_rows();
+    if (cdata->_num_vertices > num_rows) {
+      gobj_cat.error()
+        << get_type() << " uses " << cdata->_num_vertices
+        << " vertices, but its index array has only " << num_rows
+        << " rows\n";
+      cdata->_num_vertices = num_rows;
+    }
+
+    // If the index column has a valid index type, it takes precedence over
+    // the stored index type, as in set_vertices().
+    const GeomVertexArrayFormat *format = vertices->get_array_format();
+    if (format->get_num_columns() >= 1) {
+      NumericType column_type = format->get_column(0)->get_numeric_type();
+      if (column_type == NT_uint8 ||
+          column_type == NT_uint16 ||
+          column_type == NT_uint32) {
+        cdata->_index_type = column_type;
+      }
+    }
+  }
+
+  if (cdata->_index_type != NT_uint8 &&
+      cdata->_index_type != NT_uint16 &&
+      cdata->_index_type != NT_uint32) {
+    gobj_cat.error()
+      << "Invalid index type " << cdata->_index_type << " for "
+      << get_type() << "\n";
+    cdata->_index_type = NT_uint16;
+  }
+
+  // If the index data has an odd format (eg. extra columns, padding, or a
+  // non-integer column type), convert it to the standard format for the
+  // index type, since we access it directly in many places.
+  if (vertices != nullptr &&
+      vertices->get_array_format() != get_index_format(cdata->_index_type)) {
+    do_set_index_type(cdata, cdata->_index_type);
   }
 }
 
