@@ -26,24 +26,18 @@ class PyDatagramIterator(DatagramIterator):
         STString: DatagramIterator.getString,
         STBlob: DatagramIterator.getBlob,
         STBlob32: DatagramIterator.getBlob32,
-        }
+    }
 
     getChannel = DatagramIterator.getUint64
 
     def __init__(self, datagram=None, offset=0):
         if datagram is not None:
-            super().__init__(datagram, offset)
+            DatagramIterator.__init__(self, datagram, offset)
 
             # Retain a reference to it so that it doesn't get deleted.
-            self.__datagram = datagram
+            self.__initialDatagram = datagram
         else:
-            super().__init__()
-
-    def getDatagram(self):
-        return self.__datagram
-
-    def get_datagram(self):
-        return self.__datagram
+            DatagramIterator.__init__(self)
 
     def getArg(self, subatomicType, divisor=1):
         # Import the type numbers
