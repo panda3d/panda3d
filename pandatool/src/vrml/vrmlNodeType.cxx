@@ -255,12 +255,9 @@ void
 VrmlNodeType::addExposedField(const char *name, int type,
                               const VrmlFieldValue *dflt)
 {
-    char tmp[1000];
     add(fields, name, type, dflt);
-    sprintf(tmp, "set_%s", name);
-    add(eventIns, tmp, type, dflt);
-    sprintf(tmp, "%s_changed", name);
-    add(eventOuts, tmp, type, dflt);
+    add(eventIns, (std::string("set_") + name).c_str(), type, dflt);
+    add(eventOuts, (std::string(name) + "_changed").c_str(), type, dflt);
 };
 
 void
@@ -301,18 +298,11 @@ VrmlNodeType::hasExposedField(const char *name) const
 {
     // Must have field "name", eventIn "set_name", and eventOut
     // "name_changed", all with same type:
-    char tmp[1000];
     const NameTypeRec *base, *set_name, *name_changed;
 
     base = has(fields, name);
-
-    sprintf(tmp, "set_%s\n", name);
-    nassertr(strlen(tmp) < 1000, nullptr);
-    set_name = has(eventIns, tmp);
-
-    sprintf(tmp, "%s_changed\n", name);
-    nassertr(strlen(tmp) < 1000, nullptr);
-    name_changed = has(eventOuts, tmp);
+    set_name = has(eventIns, (std::string("set_") + name).c_str());
+    name_changed = has(eventOuts, (std::string(name) + "_changed").c_str());
 
     if (base == nullptr || set_name == nullptr || name_changed == nullptr) {
       return nullptr;
