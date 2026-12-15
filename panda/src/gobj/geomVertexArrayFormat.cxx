@@ -557,6 +557,11 @@ get_format_string(bool pad) const {
   int offset = 0;
 
   for (const GeomVertexColumn *column : _columns) {
+    if (column->get_start() < offset) {
+      // Overlaps the previous column; can't be represented.
+      continue;
+    }
+
     if (offset < column->get_start()) {
       // Add padding bytes to fill the gap.
       int pad = column->get_start() - offset;
@@ -617,7 +622,7 @@ get_format_string(bool pad) const {
     // Add padding bytes.
     int pad = row_size - offset;
     memset((void *)(fmt + fi), 'x', pad);
-    ++fi;
+    fi += pad;
   }
 
   return std::string(fmt, (size_t)fi);
