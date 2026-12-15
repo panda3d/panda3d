@@ -101,7 +101,12 @@ set_column_alignment(int column_alignment) {
  */
 void GeomVertexColumn::
 output(std::ostream &out) const {
-  out << *get_name() << "(" << get_num_components();
+  if (_name != nullptr) {
+    out << *_name;
+  } else {
+    out << "(null)";
+  }
+  out << "(" << get_num_components();
   switch (get_numeric_type()) {
   case NT_uint8:
   case NT_int8:
@@ -158,7 +163,7 @@ setup() {
     _packer = nullptr;
   }
 
-  nassertv(_num_components > 0 && _start >= 0);
+  nassertv_always(_num_components > 0 && _start >= 0);
 
   _num_values = _num_components;
 

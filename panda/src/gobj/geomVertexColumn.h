@@ -72,6 +72,7 @@ PUBLISHED:
   void output(std::ostream &out) const;
 
 public:
+  INLINE bool is_valid() const;
   INLINE bool is_packed_argb() const;
   INLINE bool is_uint8_rgba() const;
 

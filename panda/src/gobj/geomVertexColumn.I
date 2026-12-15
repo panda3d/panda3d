@@ -217,6 +217,15 @@ is_bytewise_equivalent(const GeomVertexColumn &other) const {
 }
 
 /**
+ * Returns false if this column definition is somehow invalid, as determined
+ * by setup().
+ */
+INLINE bool GeomVertexColumn::
+is_valid() const {
+  return (_packer != nullptr && _name != nullptr);
+}
+
+/**
  * Returns true if this column is the standard DirectX representation of
  * 4-component color: C_color, in NT_packed_dabc, with 1 component (4 values).
  */

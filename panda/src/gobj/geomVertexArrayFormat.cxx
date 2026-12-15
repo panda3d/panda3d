@@ -734,10 +734,63 @@ int GeomVertexArrayFormat::
 complete_pointers(TypedWritable **p_list, BamReader *manager) {
   int pi = TypedWritableReferenceCount::complete_pointers(p_list, manager);
 
+  int max_column_end = 0;
   Columns::iterator ci;
-  for (ci = _columns.begin(); ci != _columns.end(); ++ci) {
+  for (ci = _columns.begin(); ci != _columns.end();) {
     GeomVertexColumn *column = (*ci);
     pi += column->complete_pointers(p_list + pi, manager);
+
+    if (!column->is_valid()) {
+      gobj_cat.error()
+        << "Dropping invalid column from vertex array format: "
+        << *column << "\n";
+      ci = _columns.erase(ci);
+      delete column;
+      continue;
+    }
+
+    if (column->get_start() + column->get_total_bytes() > _stride &&
+        column->get_contents() == C_matrix &&
+        column->get_element_stride() > 0 &&
+        column->get_start() + column->get_element_stride() <= _stride) {
+      // The bam file doesn't store num_elements, so setup() assumes a square
+      // matrix.  A non-square matrix (eg. 4 components x 3 elements) would
+      // then appear to exceed the stride; recover it by clamping the number
+      // of elements to what actually fits in the row.
+      int num_elements = (_stride - column->get_start()) / column->get_element_stride();
+      if (gobj_cat.is_debug()) {
+        gobj_cat.debug()
+          << "Reducing number of elements of matrix column " << *column
+          << " from " << column->_num_elements << " to " << num_elements
+          << " to fit vertex array format stride " << _stride << "\n";
+      }
+      column->_num_elements = num_elements;
+      column->_total_bytes = column->_element_stride * num_elements;
+    }
+
+    if (column->get_start() + column->get_total_bytes() > _stride) {
+      gobj_cat.error()
+        << "Dropping column with start " << column->get_start()
+        << " and size " << column->get_total_bytes()
+        << " which exceeds vertex array format stride " << _stride
+        << ": " << *column << "\n";
+      ci = _columns.erase(ci);
+      delete column;
+    }
+    else {
+      max_column_end = max(max_column_end, column->get_start() + column->get_total_bytes());
+      ++ci;
+    }
+  }
+
+  // Make sure that _total_bytes covers all remaining columns and doesn't
+  // exceed the stride.
+  int total_bytes = max(min(_total_bytes, _stride), max_column_end);
+  if (total_bytes != _total_bytes) {
+    gobj_cat.warning()
+      << "Adjusting total_bytes of vertex array format from " << _total_bytes
+      << " to " << total_bytes << " (stride " << _stride << ")\n";
+    _total_bytes = total_bytes;
   }
 
   return pi;
