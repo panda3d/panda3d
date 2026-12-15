@@ -20,6 +20,9 @@
 
 #include "pythonThread.h"
 #include "asyncTaskManager.h"
+#include "pmutex.h"
+#include "mutexHolder.h"
+#include "pvector.h"
 
 TypeHandle PythonTask::_type_handle;
 
@@ -28,6 +31,46 @@ extern struct Dtool_PyTypedObject Dtool_TypedReferenceCount;
 extern struct Dtool_PyTypedObject Dtool_AsyncFuture;
 extern struct Dtool_PyTypedObject Dtool_PythonTask;
 #endif
+
+#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
+// Python object references released by ~PythonTask on a thread that did not
+// hold the GIL.  The destructor cannot simply take the GIL: it may run on a
+// task chain thread that holds the AsyncTaskChain lock, while the GIL's
+// owner is waiting on that same lock.  Instead, the references are stored
+// here and released by the next PythonTask that runs holding the GIL.
+static Mutex deferred_decref_lock("PythonTask::deferred_decref");
+static pvector<PyObject *> deferred_decrefs;
+
+/**
+ * Schedules the indicated Python reference to be released by the next
+ * PythonTask that runs holding the GIL.  May be called without the GIL.
+ */
+static void
+defer_decref(PyObject *obj) {
+  if (obj != nullptr) {
+    MutexHolder holder(deferred_decref_lock);
+    deferred_decrefs.push_back(obj);
+  }
+}
+
+/**
+ * Releases any references stored by defer_decref().  Assumes the GIL is
+ * held.
+ */
+static void
+do_deferred_decrefs() {
+  if (!deferred_decrefs.empty()) {
+    pvector<PyObject *> objects;
+    {
+      MutexHolder holder(deferred_decref_lock);
+      objects.swap(deferred_decrefs);
+    }
+    for (PyObject *obj : objects) {
+      Py_DECREF(obj);
+    }
+  }
+}
+#endif  // HAVE_THREADS && !SIMPLE_THREADS
 
 /**
  *
@@ -88,6 +131,38 @@ PythonTask(PyObject *func_or_coro, const std::string &name) :
  */
 PythonTask::
 ~PythonTask() {
+#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
+  if (!Py_IsInitialized()) {
+    // The interpreter has already been finalized; too late to release
+    // Python references.  Leak them.
+    return;
+  }
+  if (!PyGILState_Check()) {
+    // The last reference may be dropped by any thread, in particular by a
+    // task chain thread at the end of AsyncTaskChain::service_one_task(),
+    // which holds the chain lock.  Blocking on the GIL there can deadlock
+    // against a thread that holds the GIL and is waiting on the chain
+    // lock, so the references are handed off to be released by the next
+    // PythonTask that runs holding the GIL.
+    if (_exception != nullptr && !_retrieved_exception) {
+      task_cat.error()
+        << get_name() << " exception was never retrieved\n";
+      // The exception cannot be printed here without the GIL; its
+      // references are simply released with the others.
+    }
+    defer_decref(_function);
+    defer_decref(_args);
+    defer_decref(__dict__);
+    defer_decref(_exception);
+    defer_decref(_exc_value);
+    defer_decref(_exc_traceback);
+    defer_decref(_generator);
+    defer_decref(_owner);
+    defer_decref(_upon_death);
+    return;
+  }
+#endif
+
   // If the coroutine threw an exception, and there was no opportunity to
   // handle it, let the user know.
   if (_exception != nullptr && !_retrieved_exception) {
@@ -459,6 +534,10 @@ do_task() {
   // Use PyGILState to protect this asynchronous call.
   PyGILState_STATE gstate;
   gstate = PyGILState_Ensure();
+
+  // Also release any references left over from PythonTask destructors
+  // that ran without the GIL; see ~PythonTask().
+  do_deferred_decrefs();
 #endif
 
   DoneStatus result = do_python_task();
