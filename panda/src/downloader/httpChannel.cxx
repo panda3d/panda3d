@@ -3484,7 +3484,7 @@ get_x509_name_component(X509_NAME *name, int nid) {
   }
 
   auto *data = X509_NAME_ENTRY_get_data(X509_NAME_get_entry(name, i));
-  return string((char *)data->data, data->length);
+  return string((const char *)ASN1_STRING_get0_data(data), ASN1_STRING_get_length(data));
 }
 
 /**

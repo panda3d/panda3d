@@ -1554,8 +1554,9 @@ x509_name_subset(X509_NAME *name_a, X509_NAME *name_b) {
     auto *nb = X509_NAME_get_entry(name_b, bi);
     auto *na_value = X509_NAME_ENTRY_get_data(na);
     auto *nb_value = X509_NAME_ENTRY_get_data(nb);
-    if (na_value->length != nb_value->length ||
-        memcmp(na_value->data, nb_value->data, na_value->length) != 0) {
+    size_t na_length = ASN1_STRING_get_length(na_value);
+    if (na_length != ASN1_STRING_get_length(nb_value) ||
+        memcmp(ASN1_STRING_get0_data(na_value), ASN1_STRING_get0_data(nb_value), na_length) != 0) {
       // This entry in name_a doesn't match that of name_b.
       return false;
     }
