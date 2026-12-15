@@ -199,6 +199,8 @@ VrmlNodeType::pushNameSpace()
 void
 VrmlNodeType::popNameSpace()
 {
+    static plist<VrmlNodeType*> retiredTypes;
+
     // Remove everything up to and including the next NULL marker:
     plist<VrmlNodeType*>::iterator i;
     for (i = typeList.begin(); i != typeList.end();) {
@@ -210,11 +212,10 @@ VrmlNodeType::popNameSpace()
             break;
         }
         else {
-            // NOTE:  Instead of just deleting the VrmlNodeTypes, you will
-            // probably want to reference count or garbage collect them, since
-            // any nodes created as part of the PROTO implementation will
-            // probably point back to their VrmlNodeType structure.
-            delete nodeType;
+            // Nodes in the parsed scene keep pointing at their type, and at
+            // its field records, after the namespace is gone, so the type
+            // must not be deleted here.  Keep it alive instead.
+            retiredTypes.push_back(nodeType);
         }
     }
 }
