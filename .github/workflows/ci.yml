@@ -141,7 +141,7 @@ jobs:
       run: |
         if [ ! -d thirdparty/win-libs-vc14-x64 ]; then
           curl --retry 5 --retry-delay 10 --retry-all-errors -fLo thirdparty-tools.zip "https://www.panda3d.org/download/panda3d-1.10.16/panda3d-1.10.16-tools-win64.zip"
-          unzip -q thirdparty-tools.zip -d thirdparty-tools
+          7z x -othirdparty-tools thirdparty-tools.zip > /dev/null
           mv thirdparty-tools/panda3d-1.10.16/thirdparty .
         fi
 
@@ -435,7 +435,7 @@ jobs:
       run: |
         if [ ! -d thirdparty/win-libs-vc14-x64 ]; then
           curl --retry 5 --retry-delay 10 --retry-all-errors -fLo thirdparty-tools.zip "https://www.panda3d.org/download/panda3d-1.10.17/panda3d-1.10.17-tools-win64.zip"
-          unzip -q thirdparty-tools.zip -d thirdparty-tools
+          7z x -othirdparty-tools thirdparty-tools.zip > /dev/null
           mv thirdparty-tools/panda3d-1.10.17/thirdparty .
         fi
     - name: Get thirdparty packages (macOS)
