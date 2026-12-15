@@ -276,7 +276,7 @@ idRestChar  ([^\x00-\x20\x22\x23\x27\x2b-\x2c\x2e\x5b-\x5d\x7b\x7d])
 <NODE>TO            { return TO; }
 <NODE>IS            { return IS; }
 <NODE>ROUTE         { return ROUTE; }
-<NODE>nullptr          { return SFN_NULL; }
+<NODE>NULL             { return SFN_NULL; }
 <NODE>eventIn       { return EVENTIN; }
 <NODE>eventOut      { return EVENTOUT; }
 <NODE>field         { return FIELD; }
