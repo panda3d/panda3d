@@ -32,6 +32,22 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
+#if PY_VERSION_HEX >= 0x030E0000
+  PyInitConfig *config = PyInitConfig_Create();
+  if (config == nullptr) {
+    android_cat.error() << "Failed to allocate Python configuration\n";
+    return 1;
+  }
+
+  // Help out Python by telling it which encoding to use
+  PyInitConfig_SetStr(config, "filesystem_encoding", "utf-8");
+
+  PyInitConfig_SetStr(config, "program_name", "ppython");
+
+  // Set PYTHONHOME to the location of the .apk file.
+  std::string apk_path = ExecutionEnvironment::get_binary_name();
+  PyInitConfig_SetStr(config, "home", apk_path.c_str());
+#else
   // Help out Python by telling it which encoding to use
   Py_FileSystemDefaultEncoding = "utf-8";
 
@@ -40,6 +56,7 @@ int main(int argc, char *argv[]) {
   // Set PYTHONHOME to the location of the .apk file.
   std::string apk_path = ExecutionEnvironment::get_binary_name();
   Py_SetPythonHome(Py_DecodeLocale(apk_path.c_str(), nullptr));
+#endif
 
   // We need to make zlib available to zipimport, but I don't know how
   // we could inject our import hook before Py_Initialize, so instead
@@ -48,11 +65,27 @@ int main(int argc, char *argv[]) {
   if (zlib != nullptr) {
     void *init = dlsym(zlib, "PyInit_zlib");
     if (init != nullptr) {
+#if PY_VERSION_HEX >= 0x030E0000
+      PyInitConfig_AddModule(config, "zlib", (PyObject *(*)())init);
+#else
       PyImport_AppendInittab("zlib", (PyObject *(*)())init);
+#endif
     }
   }
 
+#if PY_VERSION_HEX >= 0x030E0000
+  if (Py_InitializeFromInitConfig(config) < 0) {
+    const char *err_msg;
+    if (PyInitConfig_GetError(config, &err_msg)) {
+      android_cat.error() << "Failed to initialize Python: " << err_msg << "\n";
+    }
+    PyInitConfig_Free(config);
+    return 1;
+  }
+  PyInitConfig_Free(config);
+#else
   Py_Initialize();
+#endif
 
   // This is used by the import hook to locate the module libraries.
   Filename dtool_name = ExecutionEnvironment::get_dtool_name();
