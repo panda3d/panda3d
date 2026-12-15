@@ -1812,6 +1812,9 @@ close_buffer() {
     _fbo_multisample = 0;
   }
 
+  _texture_contexts.clear();
+  _textures.clear();
+
   report_my_gl_errors();
 
   // Release the Gsg
