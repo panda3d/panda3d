@@ -2064,12 +2064,35 @@ finalize(BamReader *manager) {
 
   CDWriter cdata(_cycler, true);
 
-  for (size_t i = 0; i < cdata->_arrays.size(); ++i) {
-    CPT(GeomVertexFormat) new_format =
-      GeomVertexFormat::register_format(cdata->_format);
-    manager->change_pointer(cdata->_format, new_format);
-    cdata->_format = new_format;
+  CPT(GeomVertexFormat) new_format =
+    GeomVertexFormat::register_format(cdata->_format);
+  manager->change_pointer(cdata->_format, new_format);
+  cdata->_format = new_format;
 
+  // Registering the format drops any arrays with a zero stride, so drop the
+  // corresponding array data as well, to keep the indices matched up.
+  for (size_t i = 0; i < cdata->_arrays.size();) {
+    const GeomVertexArrayData *array_obj = cdata->_arrays[i].get_unsafe_pointer();
+    if (array_obj->_array_format == nullptr ||
+        array_obj->_array_format->get_stride() == 0) {
+      gobj_cat.error()
+        << "Dropping array " << i << " with invalid format from GeomVertexData "
+        << get_name() << "\n";
+      cdata->_arrays.erase(cdata->_arrays.begin() + i);
+    } else {
+      ++i;
+    }
+  }
+
+  if (cdata->_arrays.size() > new_format->get_num_arrays()) {
+    gobj_cat.error()
+      << "GeomVertexData " << get_name() << " has " << cdata->_arrays.size()
+      << " arrays, but its format has only " << new_format->get_num_arrays()
+      << "\n";
+    cdata->_arrays.resize(new_format->get_num_arrays());
+  }
+
+  for (size_t i = 0; i < cdata->_arrays.size(); ++i) {
     CPT(GeomVertexArrayFormat) new_array_format = new_format->get_array(i);
     PT(GeomVertexArrayData) array_obj = cdata->_arrays[i].get_unsafe_pointer();
     nassertv(new_array_format->is_data_subset_of(*array_obj->_array_format));
