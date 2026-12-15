@@ -1652,7 +1652,7 @@ run_ssl_handshake() {
     return false;
   }
 
-  X509_NAME *subject = X509_get_subject_name(cert);
+  X509_NAME *subject = (X509_NAME *)X509_get_subject_name(cert);
   if (downloader_cat.is_debug()) {
     string org_name = get_x509_name_component(subject, NID_organizationName);
     string org_unit_name = get_x509_name_component(subject, NID_organizationalUnitName);
@@ -3393,7 +3393,7 @@ validate_server_name(X509 *cert) {
   if (cert_names.empty()) {
     // If there were no DNS names, use the common name instead.
 
-    X509_NAME *xname = X509_get_subject_name(cert);
+    X509_NAME *xname = (X509_NAME *)X509_get_subject_name(cert);
     if (xname != nullptr) {
       string common_name = get_x509_name_component(xname, NID_commonName);
       cert_names.push_back(common_name);
@@ -3471,7 +3471,7 @@ match_cert_name(const string &cert_name, const string &hostname) {
  */
 string HTTPChannel::
 get_x509_name_component(X509_NAME *name, int nid) {
-  ASN1_OBJECT *obj = OBJ_nid2obj(nid);
+  auto *obj = OBJ_nid2obj(nid);
 
   if (obj == nullptr) {
     // Unknown nid.  See opensslobjects.h.
@@ -3483,7 +3483,7 @@ get_x509_name_component(X509_NAME *name, int nid) {
     return string();
   }
 
-  ASN1_STRING *data = X509_NAME_ENTRY_get_data(X509_NAME_get_entry(name, i));
+  auto *data = X509_NAME_ENTRY_get_data(X509_NAME_get_entry(name, i));
   return string((char *)data->data, data->length);
 }
 
