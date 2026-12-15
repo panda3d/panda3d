@@ -1514,13 +1514,14 @@ update_animated_vertices(GeomVertexData::CData *cdata, Thread *current_thread) {
               GeomVertexRewriter data(new_data, base_name);
               GeomVertexReader delta(this, delta_name);
               int num_subranges = rows.get_num_subranges();
+              int array_num_rows = data.get_array_handle()->get_num_rows();
 
               if (data.get_column()->get_num_values() == 4) {
                 if (data.get_column()->has_homogeneous_coord()) {
                   // Scale the delta by the homogeneous coordinate.
                   for (int i = 0; i < num_subranges; ++i) {
-                    int begin = rows.get_subrange_begin(i);
-                    int end = rows.get_subrange_end(i);
+                    int begin = std::max(rows.get_subrange_begin(i), 0);
+                    int end = std::min(rows.get_subrange_end(i), array_num_rows);
                     data.set_row_unsafe(begin);
                     delta.set_row_unsafe(begin);
                     for (int j = begin; j < end; ++j) {
@@ -1536,8 +1537,8 @@ update_animated_vertices(GeomVertexData::CData *cdata, Thread *current_thread) {
                 } else {
                   // Just apply the four-component delta.
                   for (int i = 0; i < num_subranges; ++i) {
-                    int begin = rows.get_subrange_begin(i);
-                    int end = rows.get_subrange_end(i);
+                    int begin = std::max(rows.get_subrange_begin(i), 0);
+                    int end = std::min(rows.get_subrange_end(i), array_num_rows);
                     data.set_row_unsafe(begin);
                     delta.set_row_unsafe(begin);
                     for (int j = begin; j < end; ++j) {
@@ -1551,8 +1552,8 @@ update_animated_vertices(GeomVertexData::CData *cdata, Thread *current_thread) {
                 // 3-component or smaller values; don't worry about a
                 // homogeneous coordinate.
                 for (int i = 0; i < num_subranges; ++i) {
-                  int begin = rows.get_subrange_begin(i);
-                  int end = rows.get_subrange_end(i);
+                  int begin = std::max(rows.get_subrange_begin(i), 0);
+                  int end = std::min(rows.get_subrange_end(i), array_num_rows);
                   data.set_row_unsafe(begin);
                   delta.set_row_unsafe(begin);
                   for (int j = begin; j < end; ++j) {
@@ -1574,9 +1575,9 @@ update_animated_vertices(GeomVertexData::CData *cdata, Thread *current_thread) {
   if (tb_table != nullptr) {
     // Recompute all the blends up front, so we don't have to test each one
     // for staleness at each vertex.
+    int num_blends = tb_table->get_num_blends();
     {
       PStatTimer timer4(_blends_pcollector);
-      int num_blends = tb_table->get_num_blends();
       for (int bi = 0; bi < num_blends; bi++) {
         tb_table->get_blend(bi).update_blend(current_thread);
       }
@@ -1608,11 +1609,15 @@ update_animated_vertices(GeomVertexData::CData *cdata, Thread *current_thread) {
       size_t ci;
       for (ci = 0; ci < new_format->get_num_points(); ci++) {
         GeomVertexRewriter data(new_data, new_format->get_point(ci));
+        int array_num_rows = data.get_array_handle()->get_num_rows();
 
         for (int i = 0; i < num_subranges; ++i) {
-          int begin = rows.get_subrange_begin(i);
-          int end = rows.get_subrange_end(i);
+          int begin = std::max(rows.get_subrange_begin(i), 0);
+          int end = std::min(rows.get_subrange_end(i), array_num_rows);
           nassertv(begin < end);
+          if (begin >= end) {
+            continue;
+          }
 
           int first_vertex = begin;
           int first_bi = blendt[first_vertex];
@@ -1648,11 +1653,15 @@ update_animated_vertices(GeomVertexData::CData *cdata, Thread *current_thread) {
 
       for (ci = 0; ci < new_format->get_num_vectors(); ci++) {
         GeomVertexRewriter data(new_data, new_format->get_vector(ci));
+        int array_num_rows = data.get_array_handle()->get_num_rows();
 
         for (int i = 0; i < num_subranges; ++i) {
-          int begin = rows.get_subrange_begin(i);
-          int end = rows.get_subrange_end(i);
+          int begin = std::max(rows.get_subrange_begin(i), 0);
+          int end = std::min(rows.get_subrange_end(i), array_num_rows);
           nassertv(begin < end);
+          if (begin >= end) {
+            continue;
+          }
 
           int first_vertex = begin;
           int first_bi = blendt[first_vertex];
@@ -1676,9 +1685,11 @@ update_animated_vertices(GeomVertexData::CData *cdata, Thread *current_thread) {
 
             // We've just reached the end of the vertices with a matching
             // blend index.  Transform all those vertices as a block.
-            LMatrix4 mat;
-            tb_table->get_blend(first_bi).get_blend(mat, current_thread);
-            new_data->do_transform_vector_column(new_format, data, mat, first_vertex, next_vertex);
+            if (first_bi >= 0 && first_bi < num_blends) {
+              LMatrix4 mat;
+              tb_table->get_blend(first_bi).get_blend(mat, current_thread);
+              new_data->do_transform_vector_column(new_format, data, mat, first_vertex, next_vertex);
+            }
 
             first_vertex = next_vertex;
             first_bi = next_bi;
@@ -1695,11 +1706,15 @@ update_animated_vertices(GeomVertexData::CData *cdata, Thread *current_thread) {
       size_t ci;
       for (ci = 0; ci < new_format->get_num_points(); ci++) {
         GeomVertexRewriter data(new_data, new_format->get_point(ci));
+        int array_num_rows = data.get_array_handle()->get_num_rows();
 
         for (int i = 0; i < num_subranges; ++i) {
-          int begin = rows.get_subrange_begin(i);
-          int end = rows.get_subrange_end(i);
+          int begin = std::max(rows.get_subrange_begin(i), 0);
+          int end = std::min(rows.get_subrange_end(i), array_num_rows);
           nassertv(begin < end);
+          if (begin >= end) {
+            continue;
+          }
           blendi.set_row_unsafe(begin);
 
           int first_vertex = begin;
@@ -1724,9 +1739,11 @@ update_animated_vertices(GeomVertexData::CData *cdata, Thread *current_thread) {
 
             // We've just reached the end of the vertices with a matching
             // blend index.  Transform all those vertices as a block.
-            LMatrix4 mat;
-            tb_table->get_blend(first_bi).get_blend(mat, current_thread);
-            new_data->do_transform_point_column(new_format, data, mat, first_vertex, next_vertex);
+            if (first_bi >= 0 && first_bi < num_blends) {
+              LMatrix4 mat;
+              tb_table->get_blend(first_bi).get_blend(mat, current_thread);
+              new_data->do_transform_point_column(new_format, data, mat, first_vertex, next_vertex);
+            }
 
             first_vertex = next_vertex;
             first_bi = next_bi;
@@ -1736,11 +1753,15 @@ update_animated_vertices(GeomVertexData::CData *cdata, Thread *current_thread) {
 
       for (ci = 0; ci < new_format->get_num_vectors(); ci++) {
         GeomVertexRewriter data(new_data, new_format->get_vector(ci));
+        int array_num_rows = data.get_array_handle()->get_num_rows();
 
         for (int i = 0; i < num_subranges; ++i) {
-          int begin = rows.get_subrange_begin(i);
-          int end = rows.get_subrange_end(i);
+          int begin = std::max(rows.get_subrange_begin(i), 0);
+          int end = std::min(rows.get_subrange_end(i), array_num_rows);
           nassertv(begin != end);
+          if (begin >= end) {
+            continue;
+          }
           blendi.set_row_unsafe(begin);
 
           int first_vertex = begin;
@@ -1765,9 +1786,11 @@ update_animated_vertices(GeomVertexData::CData *cdata, Thread *current_thread) {
 
             // We've just reached the end of the vertices with a matching
             // blend index.  Transform all those vertices as a block.
-            LMatrix4 mat;
-            tb_table->get_blend(first_bi).get_blend(mat, current_thread);
-            new_data->do_transform_vector_column(new_format, data, mat, first_vertex, next_vertex);
+            if (first_bi >= 0 && first_bi < num_blends) {
+              LMatrix4 mat;
+              tb_table->get_blend(first_bi).get_blend(mat, current_thread);
+              new_data->do_transform_vector_column(new_format, data, mat, first_vertex, next_vertex);
+            }
 
             first_vertex = next_vertex;
             first_bi = next_bi;
@@ -1787,6 +1810,12 @@ do_transform_point_column(const GeomVertexFormat *format, GeomVertexRewriter &da
                           const LMatrix4 &mat, int begin_row, int end_row) {
   const GeomVertexColumn *data_column = data.get_column();
   int num_values = data_column->get_num_values();
+  int array_num_rows = data.get_array_handle()->get_num_rows();
+  begin_row = std::max(begin_row, 0);
+  end_row = std::min(end_row, array_num_rows);
+  if (begin_row >= end_row) {
+    return;
+  }
 
   if ((num_values == 3 || num_values == 4) &&
       data_column->get_numeric_type() == NT_float32) {
@@ -1834,6 +1863,12 @@ do_transform_vector_column(const GeomVertexFormat *format, GeomVertexRewriter &d
                            const LMatrix4 &mat, int begin_row, int end_row) {
   const GeomVertexColumn *data_column = data.get_column();
   int num_values = data_column->get_num_values();
+  int array_num_rows = data.get_array_handle()->get_num_rows();
+  begin_row = std::max(begin_row, 0);
+  end_row = std::min(end_row, array_num_rows);
+  if (begin_row >= end_row) {
+    return;
+  }
 
   LMatrix4 xform;
   bool normalize = false;
