@@ -2127,6 +2127,7 @@ finalize(BamReader *manager) {
     cdata->_arrays.resize(new_format->get_num_arrays());
   }
 
+  int num_vertices = -1;
   for (size_t i = 0; i < cdata->_arrays.size(); ++i) {
     CPT(GeomVertexArrayFormat) new_array_format = new_format->get_array(i);
     PT(GeomVertexArrayData) array_obj = cdata->_arrays[i].get_unsafe_pointer();
@@ -2134,6 +2135,23 @@ finalize(BamReader *manager) {
 
     manager->change_pointer(array_obj->_array_format, new_array_format);
     array_obj->_array_format = new_array_format;
+
+    if (new_array_format->get_divisor() == 0) {
+      int array_num_rows = array_obj->get_num_rows();
+      if (num_vertices < 0 || array_num_rows < num_vertices) {
+        num_vertices = array_num_rows;
+      }
+    }
+  }
+
+  // Make sure that all non-instance arrays have the same number of rows.
+  if (num_vertices >= 0) {
+    for (size_t i = 0; i < cdata->_arrays.size(); ++i) {
+      PT(GeomVertexArrayData) array_obj = cdata->_arrays[i].get_unsafe_pointer();
+      if (array_obj->get_num_rows() != num_vertices && array_obj->get_array_format()->get_divisor() == 0) {
+        cdata->_arrays[i].get_write_pointer()->set_num_rows(num_vertices);
+      }
+    }
   }
 
   if (cdata->_transform_table != nullptr) {
