@@ -153,6 +153,11 @@ output(std::ostream &out) const {
  */
 void GeomVertexColumn::
 setup() {
+  if (_packer != nullptr) {
+    delete _packer;
+    _packer = nullptr;
+  }
+
   nassertv(_num_components > 0 && _start >= 0);
 
   _num_values = _num_components;
@@ -195,14 +200,18 @@ setup() {
     _component_bytes = 8;  // sizeof(PN_float64)
     break;
 
-  case NT_stdfloat:
-    nassertv(false);
-    break;
-
   case NT_packed_ufloat:
     _component_bytes = 4;  // sizeof(uint32_t)
     _num_values *= 3;
     break;
+
+  case NT_stdfloat:
+  default:
+    _component_bytes = 1;
+    gobj_cat.error()
+      << "Invalid numeric type " << (int)_numeric_type << " for column\n";
+    nassertv(false);
+    return;
   }
 
   if (_num_elements == 0) {
@@ -227,10 +236,6 @@ setup() {
     _element_stride = _component_bytes * _num_components;
   }
   _total_bytes = _element_stride * _num_elements;
-
-  if (_packer != nullptr) {
-    delete _packer;
-  }
 
   _packer = make_packer();
   _packer->_column = this;

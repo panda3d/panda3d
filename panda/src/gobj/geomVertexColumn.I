@@ -16,7 +16,8 @@
  */
 INLINE GeomVertexColumn::
 GeomVertexColumn() :
-  _packer(nullptr)
+  _packer(nullptr),
+  _component_bytes(0)
 {
 }
 
@@ -35,6 +36,7 @@ GeomVertexColumn(CPT_InternalName name, int num_components,
   _start(start),
   _column_alignment(column_alignment),
   _num_elements(num_elements),
+  _component_bytes(0),
   _element_stride(element_stride),
   _packer(nullptr)
 {
@@ -53,6 +55,7 @@ GeomVertexColumn(const GeomVertexColumn &copy) :
   _start(copy._start),
   _column_alignment(copy._column_alignment),
   _num_elements(copy._num_elements),
+  _component_bytes(0),
   _element_stride(copy._element_stride),
   _packer(nullptr)
 {
