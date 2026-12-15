@@ -1112,8 +1112,8 @@ do_set_color(GeomVertexData *vdata, const LColor &color) {
   nassertv(packer != nullptr);
 
   // Pack into a buffer, which we will then copy.
-  unsigned char buffer[32];
-  size_t bufsize = column->get_total_bytes();
+  unsigned char buffer[32] = {};
+  size_t bufsize = std::min(sizeof(buffer), (size_t)column->get_total_bytes());
 #ifdef STDFLOAT_DOUBLE
   packer->set_data4d(buffer, color);
 #else
@@ -1127,7 +1127,7 @@ do_set_color(GeomVertexData *vdata, const LColor &color) {
 
   if (bufsize == 4) {
     // Most common case.
-    while (write_ptr < end_ptr) {
+    while (write_ptr + 4 <= end_ptr) {
       write_ptr[0] = buffer[0];
       write_ptr[1] = buffer[1];
       write_ptr[2] = buffer[2];
@@ -1135,7 +1135,7 @@ do_set_color(GeomVertexData *vdata, const LColor &color) {
       write_ptr += stride;
     }
   } else {
-    while (write_ptr < end_ptr) {
+    while (write_ptr + bufsize <= end_ptr) {
       memcpy(write_ptr, buffer, bufsize);
       write_ptr += stride;
     }
