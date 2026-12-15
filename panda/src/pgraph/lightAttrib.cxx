@@ -1013,15 +1013,43 @@ complete_pointers(TypedWritable **p_list, BamReader *manager) {
   int pi = RenderAttrib::complete_pointers(p_list, manager);
 
   if (manager->get_file_minor_ver() >= 40) {
+    // If any of the nodes we loaded are mentioned in the AttribNodeRegistry,
+    // we replace them right away.
+    AttribNodeRegistry *areg = AttribNodeRegistry::get_global_ptr();
+
     for (size_t i = 0; i < _off_lights.size(); ++i) {
       pi += _off_lights[i].complete_pointers(p_list + pi, manager);
+
+      int n = areg->find_node(_off_lights[i]);
+      if (n != -1) {
+        // If it's in the registry, replace it.
+        _off_lights[i] = areg->get_node(n);
+      }
     }
 
     for (size_t i = 0; i < _on_lights.size(); ++i) {
       pi += _on_lights[i].complete_pointers(p_list + pi, manager);
+
+      int n = areg->find_node(_on_lights[i]);
+      if (n != -1) {
+        // If it's in the registry, replace it.
+        _on_lights[i] = areg->get_node(n);
+      }
     }
 
-  } else {
+    // The NodePaths are complete enough to sort the list now.  It's actually
+    // necessary to do this now before change_this() computes the hash.
+    _off_lights.sort();
+    _on_lights.sort();
+
+    // Call attrib_ref(), which needs to happen after duplicates are removed.
+    for (size_t i = 0; i < _on_lights.size(); ++i) {
+      Light *lobj = _on_lights[i].node()->as_light();
+      nassertd(lobj != nullptr) continue;
+      lobj->attrib_ref();
+    }
+  }
+  else {
     BamAuxData *aux = (BamAuxData *)manager->get_aux_data(this, "lights");
     nassertr(aux != nullptr, pi);
 
@@ -1051,32 +1079,7 @@ complete_pointers(TypedWritable **p_list, BamReader *manager) {
  */
 void LightAttrib::
 finalize(BamReader *manager) {
-  if (manager->get_file_minor_ver() >= 40) {
-    AttribNodeRegistry *areg = AttribNodeRegistry::get_global_ptr();
-
-    // Check if any of the nodes we loaded are mentioned in the
-    // AttribNodeRegistry.  If so, replace them.
-    for (size_t i = 0; i < _off_lights.size(); ++i) {
-      int n = areg->find_node(_off_lights[i]);
-      if (n != -1) {
-        // If it's in the registry, replace it.
-        _off_lights[i] = areg->get_node(n);
-      }
-    }
-
-    for (size_t i = 0; i < _on_lights.size(); ++i) {
-      int n = areg->find_node(_on_lights[i]);
-      if (n != -1) {
-        // If it's in the registry, replace it.
-        _on_lights[i] = areg->get_node(n);
-      }
-
-      Light *lobj = _on_lights[i].node()->as_light();
-      nassertd(lobj != nullptr) continue;
-      lobj->attrib_ref();
-    }
-
-  } else {
+  if (manager->get_file_minor_ver() < 40) {
     // Now it's safe to convert our saved PandaNodes into NodePaths.
     BamAuxData *aux = (BamAuxData *)manager->get_aux_data(this, "lights");
     nassertv(aux != nullptr);
@@ -1116,11 +1119,13 @@ finalize(BamReader *manager) {
       nassertd(lobj != nullptr) continue;
       lobj->attrib_ref();
     }
+
+    // Now that the NodePaths have been filled in, we can sort the list.
+    _off_lights.sort();
+    _on_lights.sort();
   }
 
-  // Now that the NodePaths have been filled in, we can sort the list.
-  _off_lights.sort();
-  _on_lights.sort();
+  RenderAttrib::finalize(manager);
 }
 
 /**
@@ -1137,7 +1142,9 @@ make_from_bam(const FactoryParams &params) {
   parse_params(params, scan, manager);
   attrib->fillin(scan, manager);
 
-  manager->register_finalize(attrib);
+  if (manager->get_file_minor_ver() < 40) {
+    manager->register_finalize(attrib);
+  }
 
   return attrib;
 }

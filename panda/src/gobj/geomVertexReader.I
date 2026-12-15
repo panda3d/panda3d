@@ -691,7 +691,12 @@ set_pointer(int row) {
   }
 
   // Vertex data is resident, or just empty.
-  _pointer_end = _pointer_begin + _handle->get_data_size_bytes();
+  // Don't count a trailing partial row as a valid row.
+  size_t data_size = _handle->get_data_size_bytes();
+  if (_stride > 0) {
+    data_size -= data_size % (size_t)_stride;
+  }
+  _pointer_end = _pointer_begin + data_size;
   quick_set_pointer(row);
   return true;
 }

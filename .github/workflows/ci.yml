@@ -428,15 +428,15 @@ jobs:
       uses: actions/cache@v5
       with:
         path: thirdparty
-        key: ci-makepanda-${{ runner.OS }}-thirdparty-v1.10.16
+        key: ci-makepanda-${{ runner.OS }}-thirdparty-v1.10.17
     - name: Get thirdparty packages (Windows)
       if: runner.os == 'Windows'
       shell: bash
       run: |
         if [ ! -d thirdparty/win-libs-vc14-x64 ]; then
-          curl --retry 5 --retry-delay 10 --retry-all-errors -fLo thirdparty-tools.zip "https://www.panda3d.org/download/panda3d-1.10.16/panda3d-1.10.16-tools-win64.zip"
+          curl --retry 5 --retry-delay 10 --retry-all-errors -fLo thirdparty-tools.zip "https://www.panda3d.org/download/panda3d-1.10.17/panda3d-1.10.17-tools-win64.zip"
           unzip -q thirdparty-tools.zip -d thirdparty-tools
-          mv thirdparty-tools/panda3d-1.10.16/thirdparty .
+          mv thirdparty-tools/panda3d-1.10.17/thirdparty .
         fi
     - name: Get thirdparty packages (macOS)
       if: runner.os == 'macOS'
@@ -462,6 +462,34 @@ jobs:
         mkdir -p built_dbl/etc
         echo "load-display p3headlessgl" >> built/etc/ci.prc
         echo "load-display p3headlessgl" >> built_dbl/etc/ci.prc
+
+    - name: Set up Python 3.15
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.15'
+    - name: Build Python 3.15
+      shell: bash
+      run: |
+        python makepanda/makepanda.py --git-commit=${{github.sha}} --outputdir=built --everything --no-eigen --python-incdir="$pythonLocation/include" --python-libdir="$pythonLocation/lib" --verbose --threads=4 --windows-sdk=10 --msvc-version=14.3
+    - name: Test Python 3.15
+      shell: bash
+      run: |
+        python -m pip install -r requirements-test.txt
+        PYTHONPATH=built LD_LIBRARY_PATH=built/lib:$pythonLocation/lib DYLD_LIBRARY_PATH=built/lib python -m pytest
+
+    - name: Set up Python 3.14
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.14'
+    - name: Build Python 3.14
+      shell: bash
+      run: |
+        python makepanda/makepanda.py --git-commit=${{github.sha}} --outputdir=built --everything --no-eigen --python-incdir="$pythonLocation/include" --python-libdir="$pythonLocation/lib" --verbose --threads=4 --windows-sdk=10 --msvc-version=14.3
+    - name: Test Python 3.14
+      shell: bash
+      run: |
+        python -m pip install -r requirements-test.txt
+        PYTHONPATH=built LD_LIBRARY_PATH=built/lib:$pythonLocation/lib DYLD_LIBRARY_PATH=built/lib python -m pytest
 
     - name: Set up Python 3.13
       uses: actions/setup-python@v7
