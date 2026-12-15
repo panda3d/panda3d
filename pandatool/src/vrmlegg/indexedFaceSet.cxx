@@ -15,6 +15,7 @@
 #include "vrmlAppearance.h"
 #include "vrmlNodeType.h"
 #include "vrmlNode.h"
+#include "vrmlParser.h"
 #include "pnotify.h"
 
 #include "eggGroup.h"
@@ -65,10 +66,10 @@ convert_to_egg(EggGroup *group, const LMatrix4d &net_transform) {
  */
 void IndexedFaceSet::
 get_coord_values() {
-  const VrmlNode *coord = _geometry->get_value("coord")._sfnode._p;
+  const VrmlNode *coord = _geometry->get_value("coord", SFNODE)._sfnode._p;
 
   if (coord != nullptr) {
-    const MFArray *point = coord->get_value("point")._mf;
+    const MFArray *point = coord->get_value("point", MFVEC3F)._mf;
     MFArray::const_iterator ci;
     for (ci = point->begin(); ci != point->end(); ++ci) {
       const double *p = (*ci)._sfvec;
@@ -83,7 +84,7 @@ get_coord_values() {
  */
 void IndexedFaceSet::
 get_polys() {
-  const MFArray *coordIndex = _geometry->get_value("coordIndex")._mf;
+  const MFArray *coordIndex = _geometry->get_value("coordIndex", MFINT32)._mf;
   VrmlPolygon poly;
 
   MFArray::const_iterator ci;
@@ -92,6 +93,11 @@ get_polys() {
       _polys.push_back(poly);
       poly._verts.clear();
     } else {
+      if ((size_t)(*ci)._sfint32 >= _coord_values.size()) {
+        cerr << "Invalid coord index: " << (*ci)._sfint32 << "\n";
+        _polys.clear();
+        return;
+      }
       const LVertexd &p = _coord_values[(*ci)._sfint32];
       VrmlVertex vert;
       vert._index = (*ci)._sfint32;
@@ -107,7 +113,7 @@ get_polys() {
 void IndexedFaceSet::
 get_vrml_colors(const VrmlNode *color_node, double transparency,
                 pvector<UnalignedLVecBase4> &color_list) {
-  const MFArray *color = color_node->get_value("color")._mf;
+  const MFArray *color = color_node->get_value("color", MFCOLOR)._mf;
   MFArray::const_iterator ci;
   for (ci = color->begin(); ci != color->end(); ++ci) {
     const double *p = (*ci)._sfvec;
@@ -123,7 +129,7 @@ get_vrml_colors(const VrmlNode *color_node, double transparency,
 void IndexedFaceSet::
 get_vrml_normals(const VrmlNode *normal_node,
                  pvector<LNormald> &normal_list) {
-  const MFArray *point = normal_node->get_value("vector")._mf;
+  const MFArray *point = normal_node->get_value("vector", MFVEC3F)._mf;
   MFArray::const_iterator ci;
   for (ci = point->begin(); ci != point->end(); ++ci) {
     const double *p = (*ci)._sfvec;
@@ -139,7 +145,7 @@ get_vrml_normals(const VrmlNode *normal_node,
 void IndexedFaceSet::
 get_vrml_uvs(const VrmlNode *texCoord_node,
              pvector<LTexCoordd> &uv_list) {
-  const MFArray *point = texCoord_node->get_value("point")._mf;
+  const MFArray *point = texCoord_node->get_value("point", MFVEC2F)._mf;
   MFArray::const_iterator ci;
   for (ci = point->begin(); ci != point->end(); ++ci) {
     const double *p = (*ci)._sfvec;
@@ -154,14 +160,14 @@ get_vrml_uvs(const VrmlNode *texCoord_node,
  */
 bool IndexedFaceSet::
 get_colors() {
-  const VrmlNode *color = _geometry->get_value("color")._sfnode._p;
+  const VrmlNode *color = _geometry->get_value("color", SFNODE)._sfnode._p;
   if (color != nullptr) {
     // Vertex or face colors.
     pvector<UnalignedLVecBase4> color_list;
     get_vrml_colors(color, _appearance._transparency, color_list);
 
-    bool colorPerVertex = _geometry->get_value("colorPerVertex")._sfbool;
-    MFArray *colorIndex = _geometry->get_value("colorIndex")._mf;
+    bool colorPerVertex = _geometry->get_value("colorPerVertex", SFBOOL)._sfbool;
+    const MFArray *colorIndex = _geometry->get_value("colorIndex", MFINT32)._mf;
     if (colorPerVertex) {
       MFArray::const_iterator ci;
       size_t pi = 0;
@@ -169,7 +175,7 @@ get_colors() {
       for (ci = colorIndex->begin(); ci != colorIndex->end(); ++ci) {
         if ((*ci)._sfint32 < 0) {
           // End of poly.
-          if (pv != _polys[pi]._verts.size()) {
+          if (pi >= _polys.size() || pv != _polys[pi]._verts.size()) {
             cerr << "Color indices don't match up!\n";
             return false;
           }
@@ -178,6 +184,10 @@ get_colors() {
         } else {
           if (pi >= _polys.size() || pv >= _polys[pi]._verts.size()) {
             cerr << "Color indices don't match up!\n";
+            return false;
+          }
+          if ((size_t)(*ci)._sfint32 >= color_list.size()) {
+            cerr << "Invalid color index!\n";
             return false;
           }
           _polys[pi]._verts[pv]._attrib.set_color(color_list[(*ci)._sfint32]);
@@ -224,14 +234,15 @@ get_colors() {
  */
 bool IndexedFaceSet::
 get_normals() {
-  const VrmlNode *normal = _geometry->get_value("normal")._sfnode._p;
+  const VrmlNode *normal = _geometry->get_value("normal", SFNODE)._sfnode._p;
   if (normal != nullptr) {
     // Vertex or face normals.
     pvector<LNormald> normal_list;
     get_vrml_normals(normal, normal_list);
 
-    bool normalPerVertex = _geometry->get_value("normalPerVertex")._sfbool;
-    MFArray *normalIndex = _geometry->get_value("normalIndex")._mf;
+    bool normalPerVertex = _geometry->get_value("normalPerVertex", SFBOOL)._sfbool;
+    const MFArray *normalIndex = _geometry->get_value("normalIndex", MFINT32)._mf;
+    MFArray synthesized_index;
     MFArray::const_iterator ci;
 
     if (normalPerVertex &&
@@ -253,8 +264,9 @@ get_normals() {
         for (size_t i = 0; i < normal_list.size(); i++) {
           VrmlFieldValue fv;
           fv._sfint32 = i;
-          (*normalIndex).push_back(fv);
+          synthesized_index.push_back(fv);
         }
+        normalIndex = &synthesized_index;
       }
 
       // It's possible that this .wrl file indexes normals directly into the
@@ -298,7 +310,7 @@ get_normals() {
         for (ci = normalIndex->begin(); ci != normalIndex->end(); ++ci) {
           if ((*ci)._sfint32 < 0) {
             // End of poly.
-            if (pv != _polys[pi]._verts.size()) {
+            if (pi >= _polys.size() || pv != _polys[pi]._verts.size()) {
               cerr << "Normal indices don't match up!\n";
               return false;
             }
@@ -307,6 +319,10 @@ get_normals() {
           } else {
             if (pi >= _polys.size() || pv >= _polys[pi]._verts.size()) {
               cerr << "Normal indices don't match up!\n";
+              return false;
+            }
+            if ((size_t)(*ci)._sfint32 >= normal_list.size()) {
+              cerr << "Invalid normal index!\n";
               return false;
             }
             const LNormald &d = normal_list[(*ci)._sfint32];
@@ -376,13 +392,14 @@ assign_per_vertex_normals() {
  */
 bool IndexedFaceSet::
 get_uvs() {
-  const VrmlNode *texCoord = _geometry->get_value("texCoord")._sfnode._p;
+  const VrmlNode *texCoord = _geometry->get_value("texCoord", SFNODE)._sfnode._p;
   if (texCoord != nullptr) {
     // Vertex or face texCoords.
     pvector<LTexCoordd> uv_list;
     get_vrml_uvs(texCoord, uv_list);
 
-    MFArray *texCoordIndex = _geometry->get_value("texCoordIndex")._mf;
+    const MFArray *texCoordIndex = _geometry->get_value("texCoordIndex", MFINT32)._mf;
+    MFArray synthesized_index;
     MFArray::const_iterator ci;
 
     if (texCoordIndex->empty()) {
@@ -392,8 +409,9 @@ get_uvs() {
       for (size_t i = 0; i < uv_list.size(); i++) {
         VrmlFieldValue fv;
         fv._sfint32 = i;
-        (*texCoordIndex).push_back(fv);
+        synthesized_index.push_back(fv);
       }
+      texCoordIndex = &synthesized_index;
     }
 
     // It's possible that this .wrl file indexes texture coordinates directly
@@ -436,7 +454,7 @@ get_uvs() {
       for (ci = texCoordIndex->begin(); ci != texCoordIndex->end(); ++ci) {
         if ((*ci)._sfint32 < 0) {
           // End of poly.
-          if (pv != _polys[pi]._verts.size()) {
+          if (pi >= _polys.size() || pv != _polys[pi]._verts.size()) {
             cerr << "texCoord indices don't match up!\n";
             return false;
           }
@@ -445,6 +463,10 @@ get_uvs() {
         } else {
           if (pi >= _polys.size() || pv >= _polys[pi]._verts.size()) {
             cerr << "texCoord indices don't match up!\n";
+            return false;
+          }
+          if ((size_t)(*ci)._sfint32 >= uv_list.size()) {
+            cerr << "Invalid texCoord index!\n";
             return false;
           }
           _polys[pi]._verts[pv]._attrib.set_uv(uv_list[(*ci)._sfint32]);
@@ -486,8 +508,8 @@ assign_per_vertex_uvs() {
 void IndexedFaceSet::
 make_polys(EggVertexPool *vpool, EggGroup *group,
            const LMatrix4d &net_transform) {
-  bool ccw = _geometry->get_value("ccw")._sfbool;
-  bool solid = _geometry->get_value("solid")._sfbool;
+  bool ccw = _geometry->get_value("ccw", SFBOOL)._sfbool;
+  bool solid = _geometry->get_value("solid", SFBOOL)._sfbool;
 
   for (size_t pi = 0; pi < _polys.size(); pi++) {
     EggPolygon *poly = new EggPolygon;
@@ -536,10 +558,10 @@ make_polys(EggVertexPool *vpool, EggGroup *group,
  */
 void IndexedFaceSet::
 compute_normals(EggGroup *group) {
-  const VrmlNode *normal = _geometry->get_value("normal")._sfnode._p;
+  const VrmlNode *normal = _geometry->get_value("normal", SFNODE)._sfnode._p;
   if (normal == nullptr) {
     // Compute normals.
-    double creaseAngle = _geometry->get_value("creaseAngle")._sffloat;
+    double creaseAngle = _geometry->get_value("creaseAngle", SFFLOAT)._sffloat;
     if (creaseAngle == 0.0) {
       group->recompute_polygon_normals();
     } else {

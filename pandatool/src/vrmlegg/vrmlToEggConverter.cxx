@@ -185,7 +185,7 @@ void VRMLToEggConverter::
 vrml_node(const SFNodeRef &vrml, EggGroupNode *egg,
           const LMatrix4d &net_transform) {
   const VrmlNode *node = vrml._p;
-  if (node != nullptr) {
+  if (node != nullptr && node->_type != nullptr) {
     // Now add it to the egg file at this point.
     if (strcmp(node->_type->getName(), "Group") == 0) {
       vrml_grouping_node(vrml, egg, net_transform,
@@ -217,6 +217,11 @@ vrml_grouping_node(const SFNodeRef &vrml, EggGroupNode *egg,
   std::string name;
   if (vrml._name != nullptr) {
     name = vrml._name;
+  }
+
+  if (!_active_nodes.insert(node).second) {
+    std::cerr << "Ignoring recursive use of node " << name << "\n";
+    return;
   }
 
   /*
@@ -251,6 +256,7 @@ vrml_grouping_node(const SFNodeRef &vrml, EggGroupNode *egg,
   }
 
   (this->*process_func)(node, group, next_transform);
+  _active_nodes.erase(node);
 }
 
 
@@ -260,7 +266,7 @@ vrml_grouping_node(const SFNodeRef &vrml, EggGroupNode *egg,
 void VRMLToEggConverter::
 vrml_group(const VrmlNode *node, EggGroup *group,
            const LMatrix4d &net_transform) {
-  const MFArray *children = node->get_value("children")._mf;
+  const MFArray *children = node->get_value("children", MFNODE)._mf;
   MFArray::const_iterator ci;
   for (ci = children->begin(); ci != children->end(); ++ci) {
     vrml_node((*ci)._sfnode, group, net_transform);
@@ -273,12 +279,12 @@ vrml_group(const VrmlNode *node, EggGroup *group,
 void VRMLToEggConverter::
 vrml_transform(const VrmlNode *node, EggGroup *group,
                const LMatrix4d &net_transform) {
-  const double *scale = node->get_value("scale")._sfvec;
-  const double *rotation = node->get_value("rotation")._sfvec;
-  const double *translation = node->get_value("translation")._sfvec;
+  const double *scale = node->get_value("scale", SFVEC3F)._sfvec;
+  const double *rotation = node->get_value("rotation", SFROTATION)._sfvec;
+  const double *translation = node->get_value("translation", SFVEC3F)._sfvec;
 
-  const double *center = node->get_value("center")._sfvec;
-  const double *o = node->get_value("scaleOrientation")._sfvec;
+  const double *center = node->get_value("center", SFVEC3F)._sfvec;
+  const double *o = node->get_value("scaleOrientation", SFROTATION)._sfvec;
 
   LMatrix4d local_transform = LMatrix4d::ident_mat();
 
@@ -353,7 +359,7 @@ vrml_transform(const VrmlNode *node, EggGroup *group,
 
   LMatrix4d next_transform = local_transform * net_transform;
 
-  const MFArray *children = node->get_value("children")._mf;
+  const MFArray *children = node->get_value("children", MFNODE)._mf;
   MFArray::const_iterator ci;
   for (ci = children->begin(); ci != children->end(); ++ci) {
     vrml_node((*ci)._sfnode, group, next_transform);
@@ -367,16 +373,19 @@ vrml_transform(const VrmlNode *node, EggGroup *group,
 void VRMLToEggConverter::
 vrml_shape(const VrmlNode *node, EggGroup *group,
            const LMatrix4d &net_transform) {
-  const VrmlNode *geometry = node->get_value("geometry")._sfnode._p;
+  const VrmlNode *geometry = node->get_value("geometry", SFNODE)._sfnode._p;
 
   if (geometry != nullptr) {
-    VRMLAppearance appearance(node->get_value("appearance")._sfnode._p);
+    VRMLAppearance appearance(node->get_value("appearance", SFNODE)._sfnode._p);
 
-    if (strcmp(geometry->_type->getName(), "IndexedFaceSet") == 0) {
+    if (geometry->_type != nullptr &&
+        strcmp(geometry->_type->getName(), "IndexedFaceSet") == 0) {
       IndexedFaceSet ifs(geometry, appearance);
       ifs.convert_to_egg(group, net_transform);
     } else {
-      std::cerr << "Ignoring " << geometry->_type->getName() << "\n";
+      std::cerr << "Ignoring "
+                << (geometry->_type != nullptr ? geometry->_type->getName() : "unknown node")
+                << "\n";
     }
   }
 }
