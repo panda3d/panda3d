@@ -417,6 +417,93 @@ static int enable_line_buffering(PyObject *file) {
 }
 #endif
 
+#if PY_VERSION_HEX >= 0x03100000 /* 3.16 */
+/**
+ * Prepends the directory containing argv[0] to sys.path, as PySys_SetArgv()
+ * used to do.  This is a port of _PyPathConfig_ComputeSysPath0(), minus the
+ * handling of -c and -m, which don't apply to a frozen executable.
+ */
+#ifdef WIN_UNICODE
+static void insert_sys_path0(const wchar_t *path0) {
+  wchar_t fullpath[MAX_PATH];
+  wchar_t *ptemp;
+  const wchar_t *p, *q;
+  Py_ssize_t n = 0;
+  PyObject *sys_path, *path0_obj;
+
+  /* If the buffer is too small, this returns the required size, and the
+   * contents of fullpath are undefined. */
+  DWORD len = GetFullPathNameW(path0, MAX_PATH, fullpath, &ptemp);
+  if (len > 0 && len < MAX_PATH) {
+    path0 = fullpath;
+  }
+  p = wcsrchr(path0, L'\\');
+  /* Test for alternate separator */
+  q = wcsrchr(p ? p : path0, L'/');
+  if (q != NULL) {
+    p = q;
+  }
+  if (p != NULL) {
+    n = p + 1 - path0;
+    if (n > 1 && p[-1] != L':') {
+      n--; /* Drop trailing separator */
+    }
+  }
+
+  path0_obj = PyUnicode_FromWideChar(path0, n);
+#else
+static void insert_sys_path0(const char *path0) {
+  char fullpath[PATH_MAX];
+  char link[PATH_MAX + 1];
+  char path0copy[2 * PATH_MAX + 1];
+  const char *p;
+  Py_ssize_t n = 0;
+  ssize_t nr;
+  PyObject *sys_path, *path0_obj;
+
+  nr = readlink(path0, link, PATH_MAX);
+  if (nr > 0) {
+    /* It's a symlink */
+    link[nr] = '\0';
+    if (link[0] == '/') {
+      path0 = link; /* Link to absolute path */
+    }
+    else if (strchr(link, '/') != NULL) {
+      /* Must join(dirname(path0), link) */
+      const char *q = strrchr(path0, '/');
+      if (q == NULL) {
+        path0 = link; /* path0 without path */
+      }
+      else {
+        snprintf(path0copy, sizeof(path0copy), "%.*s%s",
+                 (int)(q + 1 - path0), path0, link);
+        path0 = path0copy;
+      }
+    }
+  }
+
+  if (realpath(path0, fullpath)) {
+    path0 = fullpath;
+  }
+  p = strrchr(path0, '/');
+  if (p != NULL) {
+    n = p + 1 - path0;
+    if (n > 1) {
+      n--; /* Drop trailing separator */
+    }
+  }
+
+  path0_obj = PyUnicode_DecodeFSDefaultAndSize(path0, n);
+#endif
+  sys_path = PySys_GetObject("path");
+  if (path0_obj == NULL || sys_path == NULL ||
+      PyList_Insert(sys_path, 0, path0_obj) < 0) {
+    PyErr_Clear();
+  }
+  Py_XDECREF(path0_obj);
+}
+#endif
+
 /* Main program */
 
 #ifdef WIN_UNICODE
@@ -432,7 +519,12 @@ int Py_FrozenMain(int argc, char **argv)
     int inspect = 0;
 #endif
 
-#if PY_MAJOR_VERSION >= 3 && !defined(WIN_UNICODE)
+#if PY_VERSION_HEX >= 0x03100000
+    PyStatus status;
+    PyPreConfig preconfig;
+    PyConfig config;
+    int verbose = 0;
+#elif PY_MAJOR_VERSION >= 3 && !defined(WIN_UNICODE)
     int i;
     char *oldloc;
     wchar_t **argv_copy = NULL;
@@ -458,6 +550,30 @@ int Py_FrozenMain(int argc, char **argv)
     }
 #endif
 
+#if PY_VERSION_HEX >= 0x03100000
+    /* Start from the Python configuration, then make it match what
+     * Py_Initialize() does (the "compat" configuration). */
+    PyPreConfig_InitPythonConfig(&preconfig);
+    preconfig.parse_argv = 0;
+    preconfig.coerce_c_locale = 0;
+    preconfig.coerce_c_locale_warn = 0;
+    /* UTF-8 mode is not affected by PYTHONUTF8 in the compat config. */
+    preconfig.utf8_mode = 1;
+
+    PyConfig_InitPythonConfig(&config);
+    config.parse_argv = 0;
+    config.configure_c_stdio = 0;
+
+    config.pathconfig_warnings = 0; /* Suppress errors from getpath.c */
+    config.site_import = 1;
+    config.user_site_directory = 0;
+
+    if (blobinfo.flags & F_keep_docstrings) {
+      config.optimization_level = 1;
+    } else {
+      config.optimization_level = 2;
+    }
+#else
     Py_FrozenFlag = 1; /* Suppress errors from getpath.c */
     Py_NoSiteFlag = 0;
     Py_NoUserSiteDirectory = 1;
@@ -468,6 +584,7 @@ int Py_FrozenMain(int argc, char **argv)
     } else {
       Py_OptimizeFlag = 2;
     }
+#endif
 #endif
 
 #ifndef NDEBUG
@@ -483,6 +600,45 @@ int Py_FrozenMain(int argc, char **argv)
         setbuf(stderr, (char *)NULL);
     }
 
+#if PY_VERSION_HEX >= 0x03100000
+    status = Py_PreInitialize(&preconfig);
+    if (PyStatus_Exception(status)) {
+        PyConfig_Clear(&config);
+        Py_ExitStatusException(status);
+    }
+
+#ifdef WIN_UNICODE
+    status = PyConfig_SetArgv(&config, argc, argv);
+#else
+    status = PyConfig_SetBytesArgv(&config, argc, argv);
+#endif
+    if (PyStatus_Exception(status)) {
+        PyConfig_Clear(&config);
+        Py_ExitStatusException(status);
+    }
+
+    if (argc >= 1) {
+#ifdef WIN_UNICODE
+        status = PyConfig_SetString(&config, &config.program_name, argv[0]);
+#else
+        status = PyConfig_SetBytesString(&config, &config.program_name, argv[0]);
+#endif
+        if (PyStatus_Exception(status)) {
+            PyConfig_Clear(&config);
+            Py_ExitStatusException(status);
+        }
+    }
+
+#ifdef MS_WINDOWS
+    PyImport_ExtendInittab(extensions);
+#endif /* MS_WINDOWS */
+
+    status = Py_InitializeFromConfig(&config);
+    PyConfig_Clear(&config);
+    if (PyStatus_Exception(status)) {
+        Py_ExitStatusException(status);
+    }
+#else
 #if PY_MAJOR_VERSION >= 3 && !defined(WIN_UNICODE)
     oldloc = setlocale(LC_ALL, NULL);
     setlocale(LC_ALL, "");
@@ -512,6 +668,7 @@ int Py_FrozenMain(int argc, char **argv)
     }
 
     Py_Initialize();
+#endif
 #ifdef MS_WINDOWS
     PyWinFreeze_ExeInit();
 #endif
@@ -587,11 +744,27 @@ int Py_FrozenMain(int argc, char **argv)
     }
 #endif
 
+#if PY_VERSION_HEX >= 0x03100000
+    if (PyConfig_GetInt("verbose", &verbose) < 0) {
+        PyErr_Clear();
+    }
+    if (verbose)
+#else
     if (Py_VerboseFlag)
+#endif
         fprintf(stderr, "Python %s\n%s\n",
             Py_GetVersion(), Py_GetCopyright());
 
-#if PY_MAJOR_VERSION >= 3 && !defined(WIN_UNICODE)
+#if PY_VERSION_HEX >= 0x03100000
+    /* sys.argv was already set by Py_InitializeFromConfig(), but unlike
+     * PySys_SetArgv(), it doesn't add the script directory to sys.path.
+     * With no argv[0], this inserts '', like PySys_SetArgv() did. */
+#ifdef WIN_UNICODE
+    insert_sys_path0(argc >= 1 ? argv[0] : L"");
+#else
+    insert_sys_path0(argc >= 1 ? argv[0] : "");
+#endif
+#elif PY_MAJOR_VERSION >= 3 && !defined(WIN_UNICODE)
     PySys_SetArgv(argc, argv_copy);
 #else
     PySys_SetArgv(argc, argv);
@@ -652,7 +825,7 @@ int Py_FrozenMain(int argc, char **argv)
 #endif
     Py_Finalize();
 
-#if PY_MAJOR_VERSION >= 3 && !defined(WIN_UNICODE)
+#if PY_VERSION_HEX < 0x03100000 && PY_MAJOR_VERSION >= 3 && !defined(WIN_UNICODE)
 error:
     if (argv_copy2) {
         for (i = 0; i < argc; i++) {
