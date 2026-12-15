@@ -2444,11 +2444,11 @@ set_num_rows(int n) {
     const GeomVertexColumn *column =
       array_format->get_column(InternalName::get_color());
     int stride = array_format->get_stride();
-    unsigned char *start =
-      array_writer->get_write_pointer() + column->get_start();
-    unsigned char *stop = start + array_writer->get_data_size_bytes();
-    unsigned char *pointer = start + stride * orig_color_rows;
+    unsigned char *base = array_writer->get_write_pointer();
+    unsigned char *stop = base + array_writer->get_data_size_bytes();
+    unsigned char *pointer = base + column->get_start() + stride * orig_color_rows;
     int num_values = column->get_num_values();
+    size_t col_size = column->get_total_bytes();
 
     switch (column->get_numeric_type()) {
     case NT_uint8:
@@ -2456,14 +2456,14 @@ set_num_rows(int n) {
     case NT_uint32:
     case NT_packed_dcba:
     case NT_packed_dabc:
-      while (pointer < stop) {
-        memset(pointer, 0xff, column->get_total_bytes());
+      while (pointer + col_size <= stop) {
+        memset(pointer, 0xff, col_size);
         pointer += stride;
       }
       break;
 
     case NT_float32:
-      while (pointer < stop) {
+      while (pointer + col_size <= stop) {
         PN_float32 *pi = (PN_float32 *)pointer;
         for (int i = 0; i < num_values; i++) {
           pi[i] = 1.0f;
@@ -2473,7 +2473,7 @@ set_num_rows(int n) {
       break;
 
     case NT_float64:
-      while (pointer < stop) {
+      while (pointer + col_size <= stop) {
         PN_float64 *pi = (PN_float64 *)pointer;
         for (int i = 0; i < num_values; i++) {
           pi[i] = 1.0;
@@ -2491,7 +2491,7 @@ set_num_rows(int n) {
       break;
 
     case NT_packed_ufloat:
-      while (pointer < stop) {
+      while (pointer + col_size <= stop) {
         *(int32_t *)pointer = 0x781e03c0;
         pointer += stride;
       }
