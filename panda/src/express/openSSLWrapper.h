@@ -38,6 +38,14 @@
 #undef X509_NAME
 #endif
 
+#if OPENSSL_VERSION_NUMBER < 0x10100000L
+#define ASN1_STRING_get0_data(x) ASN1_STRING_data(x)
+#endif
+
+#if OPENSSL_VERSION_NUMBER < 0x40100000L
+#define ASN1_STRING_get_length(x) ((size_t)ASN1_STRING_length(x))
+#endif
+
 /**
  * Provides an interface wrapper around the OpenSSL library, to ensure that
  * the library is properly initialized in the application, and to provide some
