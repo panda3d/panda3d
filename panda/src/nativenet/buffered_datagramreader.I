@@ -8,7 +8,7 @@ GetMessageFromBuffer(Datagram &inmsg) {
   size_t DataAvail = FastAmountBeffered();
   if (DataAvail >= sizeof(short)) {
     char *ff = FastGetMessageHead();
-    unsigned short len=GetUnsignedShort(ff);
+    size_t len = GetUnsignedShort(ff);
     len += sizeof(unsigned short);
     if (len <= DataAvail) {
       inmsg.assign(ff + 2, len - 2);
