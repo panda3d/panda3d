@@ -65,7 +65,7 @@ def test_clipplaneattrib_bam_registry_off_reload():
         root.attach_new_node("model").set_clip_plane_off(plane)
         data = root.encode_to_bam_stream()
 
-        loaded = [core.NodePath.decode_from_bam_stream(data) for i in range(10)]
+        loaded = [core.NodePath.decode_from_bam_stream(data) for _ in range(10)]
     finally:
         registry.remove_node(registry.find_node(plane))
 
