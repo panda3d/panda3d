@@ -31,8 +31,8 @@ TypeHandle SteamDirectEffect::_type_handle;
 *
 **/
 SteamDirectEffect::
-SteamDirectEffect() :
-  SteamAudioEffect(),
+SteamDirectEffect(SteamAudioProcessor* pros) :
+  SteamAudioEffect(pros),
   _dist_atten(SAD_GENERATE),
   _dist_atten_amnt(0.6f),
 
@@ -43,10 +43,10 @@ SteamDirectEffect() :
   _dipole_amnt(0.5f),
   _dipole_pwr(2.0f),
 
-  _occlusion(SAD_USER),
+  _occlusion(SAD_GENERATE),
   _occAmnt(0.4f),
 
-  _transmission(SAD_USER)
+  _transmission(SAD_GENERATE)
 {
   _air_eq[0] = 0.9f;
   _air_eq[1] = 0.7f;
@@ -55,20 +55,39 @@ SteamDirectEffect() :
   _trans_amnt[0] = 0.3f;
   _trans_amnt[1] = 0.2f;
   _trans_amnt[2] = 0.1f;
+
+  IPLDirectEffectSettings effectSettings{};
+  effectSettings.numChannels = 2;//Currently, the panda3d implementation always uses 2 channels.
+
+  IPLDirectEffect effect = nullptr;
+  iplDirectEffectCreate(SteamAudioProcessor::_steamContext, _pros->_audio_settings, &effectSettings, &_effect);
 }
 
 /**
 *
 **/
 SteamDirectEffect::
-~SteamDirectEffect() {}
+~SteamDirectEffect() {
+  iplDirectEffectRelease(&_effect);
+}
 
 /**
-*
+* Call this to configure a source within this instance's SteamAudioSimulator to simulate the values we need.
+* You should make sure to clear/update a sources inputs whenever an effect is changed or removed.
+* likewise, make sure sources have their render flags cleared if no channels are using them.
 **/
 void SteamDirectEffect::
-get_render_flags(SteamAudioProcessor::source_properties* source, bool is_listener) {
+apply_source_render_flags(SteamAudioChannel& channel) {
   ReMutexHolder holder(_lock);
+
+  SteamAudioProcessor::source_properties* source = nullptr;
+  //Retrieve a pointer to the source
+  if (_pros->has_source(channel._source)) {
+    source = _pros->_sources[channel._source].get();
+  }
+  else {
+    source = &(_pros->_listener);
+  }
 
   source->inputs.flags = IPLSimulationFlags(source->inputs.flags | IPL_SIMULATIONFLAGS_DIRECT);
 
@@ -102,32 +121,34 @@ get_render_flags(SteamAudioProcessor::source_properties* source, bool is_listene
 }
 
 /**
-*returns a buffer with the direct effect applied.
-* TODO:: make sad_generate cases retrieve simulator results.
+* Applies this effect to a channel.
 **/
-IPLAudioBuffer SteamDirectEffect::
-apply_effect(SteamAudioProcessor::SteamGlobalHolder *globals, IPLAudioBuffer& inBuffer) {
+void SteamDirectEffect::
+apply_effect(SteamAudioChannel& channel) {
   ReMutexHolder holder(_lock);
 
-  IPLContext context = globals->_steam_context;
+  IPLContext context = SteamAudioProcessor::_steamContext;
 
   IPLAudioBuffer outBuffer = IPLAudioBuffer{};
-  iplAudioBufferAllocate(context, globals->_channels, globals->_samples, &outBuffer);
+  iplAudioBufferAllocate(context, 2, _pros->_frame_size, &outBuffer);
 
-  IPLDirectEffectSettings effectSettings{};
-  effectSettings.numChannels = globals->_channels;
+  SteamAudioProcessor::source_properties* source = nullptr;
+  //Retrieve a pointer to the source
+  if (_pros->has_source(channel._source)) {
+    source = _pros->_sources[channel._source].get();
+  }
+  else {
+    source = &(_pros->_listener);
+  }
 
-  IPLDirectEffect effect = nullptr;
-  iplDirectEffectCreate(context, globals->_audio_settings, &effectSettings, &effect);
-
-  IPLDirectEffectParams params = globals->source->outputs.direct;
+  IPLDirectEffectParams params = source->outputs.direct;
   params.flags = IPLDirectEffectFlags{};
 
-  IPLVector3 sourcePosition = globals->source->sourcePos;//Steam audio +y = up, and -z = forward
+  IPLVector3 sourcePosition = source->sourcePos;//Steam audio +y = up, and -z = forward
 
-  IPLVector3 listenerPosition = globals->listenerPosition;
+  IPLVector3 listenerPosition = _pros->_listener.sourcePos;
 
-  switch(_dist_atten) {//Distance Attenuation
+  switch (_dist_atten) {//Distance Attenuation
   case SAD_USER:
     params.flags = static_cast<IPLDirectEffectFlags>(params.flags | IPL_DIRECTEFFECTFLAGS_APPLYDISTANCEATTENUATION);
     params.distanceAttenuation = _dist_atten_amnt;
@@ -138,7 +159,7 @@ apply_effect(SteamAudioProcessor::SteamGlobalHolder *globals, IPLAudioBuffer& in
     break;
   }
 
-  switch(_air_absorb) {//Air Absorption
+  switch (_air_absorb) {//Air Absorption
   case SAD_USER:
     params.flags = static_cast<IPLDirectEffectFlags>(params.flags | IPL_DIRECTEFFECTFLAGS_APPLYAIRABSORPTION);
     params.airAbsorption[0] = _air_eq[0];
@@ -175,7 +196,7 @@ apply_effect(SteamAudioProcessor::SteamGlobalHolder *globals, IPLAudioBuffer& in
     break;
   }
 
-  if (_occlusion != SAD_USER) {//Transmission shouldn't be run without occlusion
+  if (_occlusion != SAD_DISABLED) {//Transmission shouldn't be run without occlusion
     switch (_transmission) {//Directivity
     case SAD_USER:
       params.flags = static_cast<IPLDirectEffectFlags>(params.flags | IPL_DIRECTEFFECTFLAGS_APPLYTRANSMISSION);
@@ -192,11 +213,15 @@ apply_effect(SteamAudioProcessor::SteamGlobalHolder *globals, IPLAudioBuffer& in
     }
   }
 
-  iplDirectEffectApply(effect, &params, &inBuffer, &outBuffer);
+  iplDirectEffectApply(_effect, &params, &(channel._buffer), &outBuffer);
 
-  iplDirectEffectRelease(&effect);
+  for (unsigned int i = 0; i < _pros->_frame_size; i++) {
+    //delete *b1->buffer.data[i];
+    channel._buffer.data[0][i] = outBuffer.data[0][i];
+    channel._buffer.data[1][i] = outBuffer.data[1][i];
+  }
 
-  return outBuffer;
+  iplAudioBufferFree(SteamAudioProcessor::_steamContext, &outBuffer);
 }
 
 //Distance Attenuation

@@ -6,10 +6,11 @@ if(HAVE_STEAMAUDIO)
     steamDirectEffect.h
     steamBinauralEffect.h
     steamAudioSceneNode.h
+    steamAudioChannel.h
   )
 
   set(P3STEAMAUDIO_SOURCES
-    config_steamaudio.cxx steamAudioProcessor.cxx steamAudioEffect.cxx steamDirectEffect.cxx steamBinauralEffect.cxx steamAudioSceneNode.cxx
+    config_steamaudio.cxx steamAudioProcessor.cxx steamAudioEffect.cxx steamDirectEffect.cxx steamBinauralEffect.cxx steamAudioSceneNode.cxx steamAudioChannel.cxx
   )
 
 

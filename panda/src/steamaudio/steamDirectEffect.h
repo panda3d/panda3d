@@ -26,8 +26,11 @@ class EXPCL_STEAM_AUDIO SteamDirectEffect : public SteamAudioEffect {
   friend class SteamAudioProcessor;
 
 PUBLISHED:
-   SteamDirectEffect();
+   SteamDirectEffect(SteamAudioProcessor* pros);
   ~SteamDirectEffect();
+
+  virtual void apply_source_render_flags(SteamAudioChannel& channel);
+  virtual void apply_effect(SteamAudioChannel& channel);
 
   void set_distance_attenuation(unsigned short state);
   unsigned short get_distance_attenuation();
@@ -65,8 +68,7 @@ PUBLISHED:
 
 
 protected:
-  virtual void get_render_flags(SteamAudioProcessor::source_properties* source, bool is_listener = false) override;
-  virtual IPLAudioBuffer apply_effect(SteamAudioProcessor::SteamGlobalHolder* globals, IPLAudioBuffer& inBuffer) override;
+  IPLDirectEffect _effect;
 
   unsigned short _dist_atten;//IPL_DIRECTEFFECTFLAGS_APPLYDISTANCEATTENUATION
   float _dist_atten_amnt;

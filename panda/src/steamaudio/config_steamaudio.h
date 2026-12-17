@@ -16,7 +16,6 @@
 #include "pandabase.h"
 #include "notifyCategoryProxy.h"
 #include "dconfig.h"
-#include "audioManager.h"
 
 ConfigureDecl(config_steamaudio, EXPCL_STEAM_AUDIO, EXPTP_STEAM_AUDIO);
 NotifyCategoryDecl(steamaudio, EXPCL_STEAM_AUDIO, EXPTP_STEAM_AUDIO);

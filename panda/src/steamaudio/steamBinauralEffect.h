@@ -33,9 +33,11 @@ class EXPCL_STEAM_AUDIO SteamBinauralEffect : public SteamAudioEffect {
   friend class SteamAudioProcessor;
 
 PUBLISHED:
-  SteamBinauralEffect(int frame_size, int sample_rate);
-  SteamBinauralEffect();
+  SteamBinauralEffect(SteamAudioProcessor* pros);
   ~SteamBinauralEffect();
+
+  virtual void apply_source_render_flags(SteamAudioChannel& channel);
+  virtual void apply_effect(SteamAudioChannel& channel);
 
   void set_binaural_direction(LVector3 direction);
   LVector3 get_binaural_direction();
@@ -50,17 +52,12 @@ protected:
 
   float _spatial_blend;
 
-  virtual void get_render_flags(SteamAudioProcessor::source_properties* source, bool is_listener = false) override;
-  virtual IPLAudioBuffer apply_effect(SteamAudioProcessor::SteamGlobalHolder* globals, IPLAudioBuffer& inBuffer) override;
-
   //TODO:: allow users to set different models for the sub-effects.
   //TODO:: allow this class to use a scene to run spatial simulations.
 
 private:
   IPLHRTF _hrtf;//head relative transfer function
-
-  IPLint32 _frame_size;
-  IPLint32 _sample_rate;
+  IPLBinauralEffect _effect;
 
 public:
   static TypeHandle get_class_type() {

@@ -21,21 +21,25 @@
 #include <phonon.h>
 
 #include "steamAudioProcessor.h"
+#include "steamAudioChannel.h"
 
 class EXPCL_STEAM_AUDIO SteamAudioEffect : public TypedReferenceCount {
 
   friend class SteamAudioProcessor;
 PUBLISHED:
-  SteamAudioEffect();
+  SteamAudioEffect(SteamAudioProcessor* pros);
   ~SteamAudioEffect();
+
+  virtual void apply_source_render_flags(SteamAudioChannel& channel);
+  virtual void apply_effect(SteamAudioChannel& channel);
 
   void set_active(bool val);
   bool get_active();
 
 protected:
-  virtual void get_render_flags(SteamAudioProcessor::source_properties* source, bool is_listener = false);
-  virtual IPLAudioBuffer apply_effect(SteamAudioProcessor::SteamGlobalHolder* globals, IPLAudioBuffer& inBuffer);
   bool _isActive;
+
+  PT(SteamAudioProcessor) _pros;
 
   ReMutex _lock;
 

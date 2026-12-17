@@ -17,6 +17,8 @@
 
 #include <phonon.h>
 
+#include <string>
+
 TypeHandle SteamAudioEffect::_type_handle;
 
 //vars
@@ -28,11 +30,11 @@ TypeHandle SteamAudioEffect::_type_handle;
 *
 **/
 SteamAudioEffect::
-SteamAudioEffect() :
+SteamAudioEffect(SteamAudioProcessor* pros) :
   _isActive(true),
   _lock("SteamAudioEffect::_lock")
 {
-
+  _pros = pros;
 }
 
 /**
@@ -61,24 +63,19 @@ get_active() {
 }
 
 /**
-*is_listener is defined for audio effects that a programmer would likely prefer to run globally despite
-* a buffer otherwise using a unique source.
-* The specific behavior might be different if an effect is processed from the listener's pov, so
-* this flag is defined to set up the listener accordingly.
-* I expect this to only be used for reflections and pathing...
+* Call this to configure a source within this instance's SteamAudioSimulator to simulate the values we need.
+* You should make sure to clear/update a sources inputs whenever an effect is changed or removed.
+* likewise, make sure sources have their render flags cleared if no channels are using them.
 **/
 void SteamAudioEffect::
-get_render_flags(SteamAudioProcessor::source_properties* source, bool is_listener) {
+apply_source_render_flags(SteamAudioChannel& channel) {
 
 }
 
 /**
-*returns a blank outBuffer. This shouldn't be called, though.
+* Does Nothing.
 **/
-IPLAudioBuffer SteamAudioEffect::
-apply_effect(SteamAudioProcessor::SteamGlobalHolder *globals, IPLAudioBuffer& inBuffer) {
-  //Don't bother locking, this is both a dummy function and it doesn't actually modify data
-  IPLAudioBuffer outBuffer = IPLAudioBuffer{};
-  iplAudioBufferAllocate(globals->_steam_context, globals->_channels, globals->_samples, &outBuffer);
-  return outBuffer;
+void SteamAudioEffect::
+apply_effect(SteamAudioChannel& channel) {
+
 }

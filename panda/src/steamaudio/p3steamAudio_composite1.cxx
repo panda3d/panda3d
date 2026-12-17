@@ -5,3 +5,4 @@
 #include "steamDirectEffect.cxx"
 #include "steamBinauralEffect.cxx"
 #include "steamAudioSceneNode.cxx"
+#include "steamAudioChannel.cxx"

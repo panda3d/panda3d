@@ -20,6 +20,8 @@
 
 #include "steamAudioSceneNode.h"
 
+#include "steamAudioChannel.h"
+
 #include "pandaSystem.h"
 #include "dconfig.h"
 
@@ -56,6 +58,8 @@ init_libsteamaudio() {
 
   SteamAudioSceneNode::init_type();
   SteamAudioSceneNode::register_with_read_factory();
+
+  SteamAudioChannel::init_type();
 
   PandaSystem* ps = PandaSystem::get_global_ptr();
   ps->add_system("SteamAudio");

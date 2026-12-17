@@ -41,6 +41,8 @@ class SteamBinauralEffect;
 
 class SteamAudioSceneNode;
 
+class SteamAudioChannel;
+
 /**
 * This class is what processes audio data and applies steam audio effects.
 **/
@@ -51,39 +53,28 @@ PUBLISHED:
 
   //source methods
   bool make_source(std::string source_name);
+  bool remove_source(std::string source_name);
   //TODO:: remove_source
 
-  //Put source transformation methods here
-
+  //source transformation methods
   void set_source_transform(std::string source_name, const LVecBase3& pos);
-
   void set_listener_transform(const LVecBase3& pos);
+
+  //Clearing source flags
+  void clear_source_flags(std::string source_name);
+  void clear_all_source_flags();
 
   bool has_source(std::string name);
   int get_num_sources();
   void clear_all_sources();
 
-  //audio_loading
-  void buffer_audio(MovieAudioCursor& cursor, std::string source = "", int silenceOffset = 0);
-
-  void render_effects(SteamAudioSceneNode& scene, const NodePath& root);
-
-  void read_into_UserDataAudio(UserDataAudio& uda);
-
-  vector_uchar get_output();
+  //Simulation
+  void run_simulation(SteamAudioSceneNode& scene, const NodePath& root);
 
   //configuration
   int get_frame_size();
 
   int get_sample_rate();
-
-  //effects
-  int add_steam_audio_effect(SteamAudioEffect* effect);
-  int find_steam_audio_effect(SteamAudioEffect* effect);
-  SteamAudioEffect* get_steam_audio_effect(int index);
-  bool remove_steam_audio_effect(int index);
-  bool remove_steam_audio_effect(SteamAudioEffect* effect);
-  //TODO::add a method to commit effect mask changes
 
 protected:
   friend class SteamAudioEffect;
@@ -92,27 +83,21 @@ protected:
 
   friend class SteamAudioSceneNode;
 
+  friend class SteamAudioChannel;
+
   static bool _steam_audio_active;//track if the context has been made.
   //context will be made once at least one instance of this class has been constructed.
   static IPLContext _steamContext;
   IPLSimulator _simulator;
   IPLSimulationSettings _simulation_settings;
 
+  //configuration
+  unsigned int _frame_size;
+  unsigned int _sample_rate;
+
   void sa_coordinate_transform(float x1, float y1, float z1, IPLVector3& vals);
 
   IPLAudioSettings* _audio_settings;
-
-  //buffers
-  struct buffer_properties {
-  private:
-    friend class SteamAudioProcessor;
-
-    bool isGlobal = true;//true by default as a safeguard to a null sourceName getting accessed
-    IPLAudioBuffer buffer = IPLAudioBuffer{};
-    std::string sourceName = "";
-  };
-  typedef pset<std::unique_ptr<buffer_properties>> SteamBuffers;
-  SteamBuffers _buffers;//set of buffers that contain sound data that is processed all at once, by merging into one single buffer.
 
   //sources/simulation
   class source_properties {
@@ -149,17 +134,6 @@ protected:
   source_properties _listener;
 
 private:
-  //effects
-  typedef pvector<PT(SteamAudioEffect)> SAEffects;//not ideal to use regular pointers instead of PT, but my hand is forced
-  SAEffects _steam_effects;//these need to be defined here to have access to steamAudioEffect.h
-
-  //configuration
-  unsigned int _frame_size;
-  unsigned int _sample_rate;
-
-  //output
-  pvector<int16_t> output_samples;
-
   //reMutex
   ReMutex _lock;//I think a full ReMutex is better, as this is a prime canidate for using threads
 
@@ -169,19 +143,6 @@ public:
   SteamAudioProcessor& operator=(const SteamAudioProcessor&) = delete;
 
   void force_simulator_commit();
-
-protected:
-  struct SteamGlobalHolder {
-  public:
-    IPLAudioSettings* _audio_settings = nullptr;
-    IPLContext _steam_context = nullptr;
-    //With the exception of listenerPosition, values below this point get set per buffer.
-    int _channels = 0;
-    int _samples = 0;
-    source_properties* source = nullptr;
-    IPLVector3 listenerPosition = IPLVector3{};
-    source_properties* listener = nullptr;
-  };
 
 public:
   static TypeHandle get_class_type() {
