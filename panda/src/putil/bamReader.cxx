@@ -276,7 +276,7 @@ read_object(TypedWritable *&ptr, ReferenceCount *&ref_ptr) {
       bam_cat.error()
         << "Reached end of bam source despite pending extra objects.\n";
       _num_extra_objects = 0;
-      return -1;
+      return false;
     }
     if (extra_object == -1) {
       have_error = true;
