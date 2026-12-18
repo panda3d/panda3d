@@ -6445,7 +6445,18 @@ write_function_instance(ostream &out, FunctionRemap *remap,
       indent(out, indent_level) << "return true;\n";
 
     } else if (TypeManager::is_reference_count(remap->_cpptype)) {
-      indent(out, indent_level) << "coerced = std::move(" << return_expr << ");\n";
+      if (remap->_manage_reference_count &&
+          !TypeManager::is_pointer_to_base(remap->_return_type->get_temporary_type())) {
+        // The return value wasn't a PointerTo, but we've already called ref(),
+        // so transfer that into the coerced argument, which is a PointerTo.
+        indent(out, indent_level) << "// Transfer ownership of return_value.\n";
+        //indent(out, indent_level) << "coerced.clear();\n";
+        indent(out, indent_level) << "coerced.cheat() = " << return_expr << ";\n";
+      }
+      else {
+        // Either a raw pointer, or a PT moved into a PT.
+        indent(out, indent_level) << "coerced = std::move(" << return_expr << ");\n";
+      }
       indent(out, indent_level) << "return true;\n";
 
     } else {
