@@ -2012,7 +2012,11 @@ class Freezer:
         else:
             # TODO: Support creating custom sections in universal binaries.
             append_blob = True
-            if self.platform.startswith('macosx') and len(bitnesses) == 1:
+            # A universal binary can have a single bitness, we must explicitly check
+            # if the stub is a universal binary.
+            is_fat = stub_data[:4] in (b'\xCA\xFE\xBA\xBE', b'\xBE\xBA\xFE\xCA',
+                                       b'\xCA\xFE\xBA\xBF', b'\xBF\xBA\xFE\xCA')
+            if self.platform.startswith('macosx') and len(bitnesses) == 1 and not is_fat:
                 # If our deploy-stub has a __PANDA segment, we know we're meant to
                 # put our blob there rather than attach it to the end.
                 load_commands = self._parse_macho_load_commands(stub_data)
