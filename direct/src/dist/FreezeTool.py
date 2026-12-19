@@ -1965,6 +1965,7 @@ class Freezer:
         # on the platform.
         num_pointers = 12
         stub_data = bytearray(stub_file.read())
+        stub_data = self._select_macho_slice(stub_data)
         bitnesses = self._get_executable_bitnesses(stub_data)
 
         header_layouts = {
@@ -2138,6 +2139,43 @@ class Freezer:
 
         os.chmod(target, 0o755)
         return target
+
+    def _select_macho_slice(self, data):
+        """If data is a macOS universal binary and the target platform is for a
+        single architecture, returns only the slice for that architecture.
+        Otherwise returns data unchanged."""
+
+        if not self.platform.startswith('macosx'):
+            return data
+
+        # CPU type constants are defined in mach/machine.h
+        if self.platform.endswith('_arm64'):
+            want_cputype = 0x0100000C  # CPU_TYPE_ARM64
+        elif self.platform.endswith('_x86_64'):
+            want_cputype = 0x01000007  # CPU_TYPE_X86_64
+        else:
+            # Universal or unknown architecture, just return the data unchanged.
+            return data
+
+        if data[:4] in (b'\xCA\xFE\xBA\xBE', b'\xBE\xBA\xFE\xCA'):
+            entry_layout = '>iiIII'
+        elif data[:4] in (b'\xCA\xFE\xBA\xBF', b'\xBF\xBA\xFE\xCA'):
+            entry_layout = '>iiQQII'
+        else:
+            return data
+        entry_size = struct.calcsize(entry_layout)
+
+        # Number of slices in the data.
+        num_fat, = struct.unpack_from('>I', data, 4)
+        ptr = 8
+        for i in range(num_fat):
+            cputype, cpusubtype, offset, size = struct.unpack_from(entry_layout, data, ptr)[:4]
+            if cputype == want_cputype:
+                return bytearray(data[offset:offset + size])
+            ptr += entry_size
+
+        # No matching slice, keep the universal binary.
+        return data
 
     def _get_executable_bitnesses(self, data):
         """Returns the bitnesses (32 or 64) of the given executable data.
