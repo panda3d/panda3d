@@ -10,6 +10,7 @@
  * @author Jackson Sutherland
  */
 
+#include "config_steamaudio.h"
 #include "steamAudioProcessor.h"
 #include "steamAudioEffect.h"
 #include "steamAudioSceneNode.h"
@@ -53,9 +54,9 @@ SteamAudioProcessor() :
   _frame_size = 512;
   _sample_rate = 44100;
 
-  _audio_settings = new IPLAudioSettings{};
-  _audio_settings->samplingRate = _sample_rate;
-  _audio_settings->frameSize = _frame_size;
+  _audio_settings = IPLAudioSettings{};
+  _audio_settings.samplingRate = _sample_rate;
+  _audio_settings.frameSize = _frame_size;
 
   if (!_steam_audio_active) {
     //create context
@@ -63,9 +64,14 @@ SteamAudioProcessor() :
     contextSettings.version = STEAMAUDIO_VERSION;
 
     _steamContext = IPLContext{};
-    iplContextCreate(&contextSettings, &_steamContext);
+    IPLerror contextCreated = iplContextCreate(&contextSettings, &_steamContext);
 
-    _steam_audio_active = true;
+    if (contextCreated != IPL_STATUS_SUCCESS) {
+      steamaudio_cat.error() << "Binaural effect was not created successfuly!" << std::endl;
+    }
+    else {
+      _steam_audio_active = true;
+    }
   }
 
   //create simulator
@@ -87,8 +93,6 @@ SteamAudioProcessor::
 
   clear_all_sources();
   _listener.destroy();
-
-  delete _audio_settings;
 
   iplSimulatorRelease(&_simulator);
   //iplContextRelease(&_steamContext);//TODO:: if there actually is a situation where we want to destroy the context,
@@ -267,7 +271,7 @@ run_simulation(SteamAudioSceneNode& scene, const NodePath& root) {
   NodePathCollection sceneNodeCollection = root.find_all_matches("**/+SteamAudioSceneNode");
   for (auto i = 0; i < sceneNodeCollection.get_num_paths(); ++i) {
     NodePath np = sceneNodeCollection.get_path(i);
-    if (np.node() == &scene) return;
+    if (np.node() == &scene) continue;
     LMatrix4f steamTransform = from_steam * np.get_mat()* to_steam;
 
     IPLMatrix4x4 transform = { {

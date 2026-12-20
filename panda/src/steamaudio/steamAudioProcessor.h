@@ -97,7 +97,7 @@ protected:
 
   void sa_coordinate_transform(float x1, float y1, float z1, IPLVector3& vals);
 
-  IPLAudioSettings* _audio_settings;
+  IPLAudioSettings _audio_settings;
 
   //sources/simulation
   class source_properties {

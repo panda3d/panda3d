@@ -15,10 +15,12 @@
 
 #include "pnotify.h"
 
+#include "config_steamaudio.h"
 #include "steamBinauralEffect.h"
 #include "steamAudioProcessor.h"
 
 #include <phonon.h>
+#include <string>
 
 TypeHandle SteamBinauralEffect::_type_handle;
 
@@ -46,15 +48,25 @@ SteamBinauralEffect(SteamAudioProcessor* pros) :
   //Construct the HRTF
   IPLHRTFSettings hrtfSettings{};
   hrtfSettings.type = IPL_HRTFTYPE_DEFAULT;
+  hrtfSettings.volume = 1.0;
 
-  iplHRTFCreate(SteamAudioProcessor::_steamContext, _pros->_audio_settings, &hrtfSettings, &_hrtf);
+  IPLerror hrtfCreated = iplHRTFCreate(SteamAudioProcessor::_steamContext, &(_pros->_audio_settings), &hrtfSettings, &_hrtf);
+
+  if (hrtfCreated != IPL_STATUS_SUCCESS) {
+    steamaudio_cat.error() << "hrtf was not created successfuly!" << std::endl;
+  }
+  assert(_hrtf != nullptr);
 
   //Construct the binaural effect
   IPLBinauralEffectSettings effectSettings{};
   effectSettings.hrtf = _hrtf;
 
   _effect = nullptr;
-  iplBinauralEffectCreate(SteamAudioProcessor::_steamContext, _pros->_audio_settings, &effectSettings, &_effect);
+  IPLerror effectCreated = iplBinauralEffectCreate(SteamAudioProcessor::_steamContext, &(_pros->_audio_settings), &effectSettings, &_effect);
+
+  if (effectCreated != IPL_STATUS_SUCCESS) {
+    steamaudio_cat.error() << "Binaural effect was not created successfuly!" << std::endl;
+  }
 }
 
 /**
@@ -129,10 +141,26 @@ apply_source_render_flags(SteamAudioChannel& channel) {
 **/
 void SteamBinauralEffect::
 apply_effect(SteamAudioChannel& channel) {
+  nassertv(channel._pros == _pros);
+
   ReMutexHolder holder(_lock);
 
   IPLAudioBuffer outBuffer = IPLAudioBuffer{};
   iplAudioBufferAllocate(SteamAudioProcessor::_steamContext, 2, _pros->_frame_size, &outBuffer);
+
+  /**
+  * TODO::IPLBinauralEffect supports using a stereo input, but something's going strange and the results are ending up extrememly quiet.
+  * Therefore, We're getting this to work by first downmixing the channel's input audio.
+  * This does mean that some information is lost, so if anyone can get this working properly without the downmix, it's a welcome change.
+  * */
+  IPLAudioBuffer downMixed = IPLAudioBuffer{};
+  iplAudioBufferAllocate(SteamAudioProcessor::_steamContext, 1, _pros->_frame_size, &downMixed);
+  memset(downMixed.data[0], 0.0f, downMixed.numSamples * sizeof(IPLfloat32));
+
+  iplAudioBufferDownmix(SteamAudioProcessor::_steamContext, &(channel._buffer), &downMixed);
+
+  nassertv(outBuffer.numSamples == channel._buffer.numSamples);
+  nassertv(outBuffer.numChannels == 2);
 
   SteamAudioProcessor::source_properties* source = nullptr;
   //Retrieve a pointer to the source
@@ -161,7 +189,7 @@ apply_effect(SteamAudioChannel& channel) {
 
   params.peakDelays = nullptr;
 
-  iplBinauralEffectApply(_effect, &params, &(channel._buffer), &outBuffer);
+  iplBinauralEffectApply(_effect, &params, &downMixed, &outBuffer);
 
   for (unsigned int i = 0; i < _pros->_frame_size; i++) {
     //delete *b1->buffer.data[i];
@@ -170,4 +198,5 @@ apply_effect(SteamAudioChannel& channel) {
   }
 
   iplAudioBufferFree(SteamAudioProcessor::_steamContext, &outBuffer);
+  iplAudioBufferFree(SteamAudioProcessor::_steamContext, &downMixed);
 }

@@ -13,7 +13,11 @@
 #include "pandabase.h"
 #include "reMutexHolder.h"
 
+#include "pnotify.h"
+
 #include "steamDirectEffect.h"
+
+#include "config_steamaudio.h"
 
 #include "PTA_float.h"
 #include "luse.h"
@@ -59,8 +63,11 @@ SteamDirectEffect(SteamAudioProcessor* pros) :
   IPLDirectEffectSettings effectSettings{};
   effectSettings.numChannels = 2;//Currently, the panda3d implementation always uses 2 channels.
 
-  IPLDirectEffect effect = nullptr;
-  iplDirectEffectCreate(SteamAudioProcessor::_steamContext, _pros->_audio_settings, &effectSettings, &_effect);
+  IPLerror effectCreated = iplDirectEffectCreate(SteamAudioProcessor::_steamContext, &(_pros->_audio_settings), &effectSettings, &_effect);
+
+  if (effectCreated != IPL_STATUS_SUCCESS) {
+    steamaudio_cat.error() << "Direct effect was not created successfuly!" << std::endl;
+  }
 }
 
 /**
@@ -125,12 +132,14 @@ apply_source_render_flags(SteamAudioChannel& channel) {
 **/
 void SteamDirectEffect::
 apply_effect(SteamAudioChannel& channel) {
+  nassertv(channel._pros == _pros);
+
   ReMutexHolder holder(_lock);
 
   IPLContext context = SteamAudioProcessor::_steamContext;
 
-  IPLAudioBuffer outBuffer = IPLAudioBuffer{};
-  iplAudioBufferAllocate(context, 2, _pros->_frame_size, &outBuffer);
+  //IPLAudioBuffer outBuffer = IPLAudioBuffer{};
+  //iplAudioBufferAllocate(context, 2, _pros->_frame_size, &outBuffer);
 
   SteamAudioProcessor::source_properties* source = nullptr;
   //Retrieve a pointer to the source
@@ -213,8 +222,8 @@ apply_effect(SteamAudioChannel& channel) {
     }
   }
 
-  iplDirectEffectApply(_effect, &params, &(channel._buffer), &outBuffer);
-
+  iplDirectEffectApply(_effect, &params, &(channel._buffer), &(channel._buffer));//apply effect in-place
+  /**
   for (unsigned int i = 0; i < _pros->_frame_size; i++) {
     //delete *b1->buffer.data[i];
     channel._buffer.data[0][i] = outBuffer.data[0][i];
@@ -222,6 +231,7 @@ apply_effect(SteamAudioChannel& channel) {
   }
 
   iplAudioBufferFree(SteamAudioProcessor::_steamContext, &outBuffer);
+  **/
 }
 
 //Distance Attenuation

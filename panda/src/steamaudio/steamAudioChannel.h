@@ -39,7 +39,7 @@ PUBLISHED:
 
   void clear_buffer();
 
-  void buffer_audio(MovieAudioCursor& cursor, int silenceOffset = 0);
+  void buffer_audio(MovieAudioCursor& cursor, bool autoClear = true, int silenceOffset = 0);
   bool downMix(SteamAudioChannel& source);
 
   //Tools to avoid popping when a sound is removed

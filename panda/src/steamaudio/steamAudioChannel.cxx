@@ -77,12 +77,19 @@ clear_buffer() {
 *
 * This function only supports mono or stereo audio. If you have more than two channels, it does nothing and returns.
 *
+* autoClear can be omitted, and defualts to true. If it is true, then clear_buffer() is called before buffering in the new audio.
+* This exists as a safeguard to prevent melting your ear off, should you forget to call clear_buffer yourself.
+* 
 * If silenceOffset is provided, then that many samples of silence is added before audio is taken in.
 * This is in the sample rate of the processor.
 **/
 void SteamAudioChannel::
-buffer_audio(MovieAudioCursor& cursor, int silenceOffset) {
+buffer_audio(MovieAudioCursor& cursor, bool autoClear, int silenceOffset) {
   ReMutexHolder holder(_lock);
+
+  if (autoClear) {
+    clear_buffer();
+  }
 
   int numChannels = cursor.audio_channels();
   int cursorRate = cursor.audio_rate();
