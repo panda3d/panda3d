@@ -1,0 +1,40 @@
+name: Rescue Windows thirdparty
+on:
+  push:
+    branches: [rescue-thirdparty]
+
+jobs:
+  rescue:
+    runs-on: windows-2022
+    strategy:
+      matrix:
+        include:
+        - key: ci-cmake-Windows-thirdparty-v1.10.16-r1
+          version: 1.10.16
+        - key: ci-makepanda-Windows-thirdparty-v1.10.17
+          version: 1.10.17
+    steps:
+    - uses: actions/cache/restore@v6
+      with:
+        path: thirdparty
+        key: ${{ matrix.key }}
+        fail-on-cache-miss: true
+    - name: List every file with its hash
+      shell: bash
+      run: find thirdparty -type f -print0 | sort -z | xargs -0 sha256sum > manifest-${{ matrix.version }}.txt
+    - name: Repack in the layout of the original archive
+      shell: bash
+      run: |
+        mkdir panda3d-${{ matrix.version }}
+        mv thirdparty panda3d-${{ matrix.version }}/
+        7z a panda3d-${{ matrix.version }}-tools-win64.zip panda3d-${{ matrix.version }} > /dev/null
+        sha256sum panda3d-${{ matrix.version }}-tools-win64.zip
+    - uses: actions/upload-artifact@v4
+      with:
+        name: panda3d-${{ matrix.version }}-tools-win64
+        path: panda3d-${{ matrix.version }}-tools-win64.zip
+        compression-level: 0
+    - uses: actions/upload-artifact@v4
+      with:
+        name: manifest-${{ matrix.version }}
+        path: manifest-${{ matrix.version }}.txt
