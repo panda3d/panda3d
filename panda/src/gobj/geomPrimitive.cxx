@@ -2074,7 +2074,9 @@ consider_elevate_index_type(CData *cdata, int vertex) {
   // as primitive restart) index.
   switch (cdata->_index_type) {
   case NT_uint8:
-    if (vertex >= 0xff) {
+    if (vertex >= 0xffff) {
+      do_set_index_type(cdata, NT_uint32);
+    } else if (vertex >= 0xff) {
       do_set_index_type(cdata, NT_uint16);
     }
     break;
