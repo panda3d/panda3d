@@ -101,7 +101,7 @@ jobs:
     - name: Install dependencies (macOS)
       if: runner.os == 'macOS'
       run: |
-        curl -O https://www.panda3d.org/download/panda3d-1.10.16/panda3d-1.10.16-tools-mac.tar.gz
+        curl -fLO https://github.com/panda3d/panda3d/releases/download/v1.10.16/panda3d-1.10.16-tools-mac.tar.gz
         tar -xf panda3d-1.10.16-tools-mac.tar.gz
         mv panda3d-1.10.16/thirdparty thirdparty
         rmdir panda3d-1.10.16
@@ -140,7 +140,7 @@ jobs:
       shell: bash
       run: |
         if [ ! -d thirdparty/win-libs-vc14-x64 ]; then
-          curl --retry 5 --retry-delay 10 --retry-all-errors -fLo thirdparty-tools.zip "https://www.panda3d.org/download/panda3d-1.10.16/panda3d-1.10.16-tools-win64.zip"
+          curl --retry 5 --retry-delay 10 --retry-all-errors -fLo thirdparty-tools.zip "https://github.com/panda3d/panda3d/releases/download/v1.10.16/panda3d-1.10.16-tools-win64.zip"
           7z x -othirdparty-tools thirdparty-tools.zip > /dev/null
           mv thirdparty-tools/panda3d-1.10.16/thirdparty .
         fi
@@ -441,7 +441,7 @@ jobs:
     - name: Get thirdparty packages (macOS)
       if: runner.os == 'macOS'
       run: |
-        curl -O https://www.panda3d.org/download/panda3d-1.10.16/panda3d-1.10.16-tools-mac.tar.gz
+        curl -fLO https://github.com/panda3d/panda3d/releases/download/v1.10.16/panda3d-1.10.16-tools-mac.tar.gz
         tar -xf panda3d-1.10.16-tools-mac.tar.gz
         mv panda3d-1.10.16/thirdparty thirdparty
         rmdir panda3d-1.10.16
