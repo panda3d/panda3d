@@ -93,7 +93,8 @@ apply_source_render_flags(SteamAudioChannel& channel) {
     source = _pros->_sources[channel._source].get();
   }
   else {
-    source = &(_pros->_listener);
+    return;//Doesn't really make sense to test if the listener is occluded from the perspective of the listener
+    //source = &(_pros->_listener);
   }
 
   source->inputs.flags = IPLSimulationFlags(source->inputs.flags | IPL_SIMULATIONFLAGS_DIRECT);
@@ -329,7 +330,7 @@ get_air_eq() {
 void SteamDirectEffect::
 set_directivity(unsigned short state) {
   ReMutexHolder holder(_lock);
-  _dist_atten = state;
+  _directivity_amnt = state;
 }
 
 /**
@@ -337,7 +338,7 @@ set_directivity(unsigned short state) {
 **/
 unsigned short SteamDirectEffect::
 get_directivity() {
-  return _dist_atten;
+  return _directivity_amnt;
 }
 
 /**

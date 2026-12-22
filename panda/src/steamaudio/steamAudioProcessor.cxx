@@ -67,7 +67,8 @@ SteamAudioProcessor() :
     IPLerror contextCreated = iplContextCreate(&contextSettings, &_steamContext);
 
     if (contextCreated != IPL_STATUS_SUCCESS) {
-      steamaudio_cat.error() << "Binaural effect was not created successfuly!" << std::endl;
+      steamaudio_cat.error() << "Steam Audio context was not created successfuly!" << std::endl;
+      return;
     }
     else {
       _steam_audio_active = true;
@@ -79,9 +80,19 @@ SteamAudioProcessor() :
   _simulation_settings.flags = IPLSimulationFlags(IPL_SIMULATIONFLAGS_DIRECT | IPL_SIMULATIONFLAGS_REFLECTIONS | IPL_SIMULATIONFLAGS_PATHING);
   _simulation_settings.sceneType = IPL_SCENETYPE_DEFAULT;//This actually refers to the raytracer we use. TODO:: If support for hardware ray-tracing is added,
   //detect the best option, and set it here.
+  _simulation_settings.reflectionType = IPL_REFLECTIONEFFECTTYPE_HYBRID;//TODO:: This is a strong contender for a configurable feature.
+  _simulation_settings.maxNumOcclusionSamples = 1;//TODO:: another strong candidate for configuration.
+  _simulation_settings.maxNumRays = 10;//Is this too many? too few? I have no idea.
+
+  _simulation_settings.samplingRate = _sample_rate;
+  _simulation_settings.frameSize = _frame_size;
 
   _simulator = IPLSimulator{};
-  iplSimulatorCreate(_steamContext, &_simulation_settings, &_simulator);
+  IPLerror simulatorCreated = iplSimulatorCreate(_steamContext, &_simulation_settings, &_simulator);
+
+  if (simulatorCreated != IPL_STATUS_SUCCESS) {
+    steamaudio_cat.error() << "simulator was not created successfuly!" << std::endl;
+  }
 
   _listener.initialize(_simulator);
 }
@@ -149,8 +160,12 @@ remove_source(std::string source_name) {
 void SteamAudioProcessor::
 set_source_transform(std::string source_name, const LVecBase3& pos) {
   ReMutexHolder holder(_lock);
-  sa_coordinate_transform(pos.get_x(), pos.get_y(), pos.get_z(), _sources[source_name]->sourcePos);
-  _sources[source_name]->sourceCoord.origin = _sources[source_name]->sourcePos;
+  source_properties* source = _sources[source_name].get();
+  sa_coordinate_transform(pos.get_x(), pos.get_y(), pos.get_z(), source->sourcePos);
+  source->sourceCoord.origin = source->sourcePos;
+  source->inputs.source = source->sourceCoord;
+
+  iplSourceSetInputs(source->source, IPLSimulationFlags(IPL_SIMULATIONFLAGS_DIRECT | IPL_SIMULATIONFLAGS_REFLECTIONS | IPL_SIMULATIONFLAGS_PATHING), &(source->inputs));
 }
 
 void SteamAudioProcessor::
@@ -158,6 +173,9 @@ set_listener_transform(const LVecBase3& pos) {
   ReMutexHolder holder(_lock);
   sa_coordinate_transform(pos.get_x(), pos.get_y(), pos.get_z(), _listener.sourcePos);
   _listener.sourceCoord.origin = _listener.sourcePos;
+  _listener.inputs.source = _listener.sourceCoord;
+
+  iplSourceSetInputs(_listener.source, IPLSimulationFlags(IPL_SIMULATIONFLAGS_DIRECT | IPL_SIMULATIONFLAGS_REFLECTIONS | IPL_SIMULATIONFLAGS_PATHING), &(_listener.inputs));
 }
 
 /**
@@ -171,6 +189,7 @@ void SteamAudioProcessor::
 clear_source_flags(std::string source_name) {
   if (!has_source(source_name)) { return; }
   _sources[source_name]->inputs = {};
+  _sources[source_name]->inputs.source = _sources[source_name]->sourceCoord;//Preserve the transform
   iplSourceSetInputs(_sources[source_name]->source, IPLSimulationFlags(IPL_SIMULATIONFLAGS_DIRECT | IPL_SIMULATIONFLAGS_REFLECTIONS | IPL_SIMULATIONFLAGS_PATHING), &(_sources[source_name]->inputs));
 }
 
@@ -291,7 +310,17 @@ run_simulation(SteamAudioSceneNode& scene, const NodePath& root) {
     instancedMeshes.push_back(instancedMesh);
   }
 
+  iplSceneCommit(scene._scene);
+
   iplSimulatorSetScene(_simulator, scene._scene);
+
+  //Configure listener (and other parameters?)
+  //TODO:: Allow for configuration of shared inputs. see: https://valvesoftware.github.io/steam-audio/doc/capi/simulation.html#_CPPv425IPLSimulationSharedInputs
+  IPLSimulationSharedInputs sharedInputs{};
+  sharedInputs.listener = _listener.inputs.source;
+  iplSimulatorSetSharedInputs(_simulator, IPLSimulationFlags(IPL_SIMULATIONFLAGS_DIRECT | IPL_SIMULATIONFLAGS_REFLECTIONS | IPL_SIMULATIONFLAGS_PATHING), &sharedInputs);
+
+  //Commit the simulator
   iplSimulatorCommit(_simulator);
 
   //TODO:: remember to select if a reflection mixer is used based on the model!
