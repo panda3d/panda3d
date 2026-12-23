@@ -353,7 +353,7 @@ underflow() {
 
     if (read_count != buffer_size) {
       // Oops, we didn't read what we thought we would.
-      if (read_count == 0) {
+      if (read_count <= 0) {
         gbump(buffer_size);
         return EOF;
       }
