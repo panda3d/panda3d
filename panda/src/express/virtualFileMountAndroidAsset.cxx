@@ -39,8 +39,11 @@ VirtualFileMountAndroidAsset::
  */
 int VirtualFileMountAndroidAsset::
 get_fd(const Filename &file, off_t *start, off_t *length) const {
-  AAsset* asset;
+  AAsset *asset;
   asset = AAssetManager_open(_asset_mgr, file.c_str(), AASSET_MODE_UNKNOWN);
+  if (asset == nullptr) {
+    return -1;
+  }
 
   int fd = AAsset_openFileDescriptor(asset, start, length);
   AAsset_close(asset);
@@ -120,8 +123,10 @@ read_file(const Filename &file, bool do_uncompress,
   // Reserve enough space to hold the entire file.
   off_t file_size = AAsset_getLength(asset);
   if (file_size == 0) {
+    AAsset_close(asset);
     return true;
-  } else if (file_size > 0) {
+  }
+  else if (file_size > 0) {
     result.reserve((size_t)file_size);
   }
 
@@ -175,7 +180,8 @@ get_file_size(const Filename &file, std::istream *in) const {
  */
 streamsize VirtualFileMountAndroidAsset::
 get_file_size(const Filename &file) const {
-  AAsset* asset = AAssetManager_open(_asset_mgr, file.c_str(), AASSET_MODE_UNKNOWN);
+  AAsset *asset = AAssetManager_open(_asset_mgr, file.c_str(), AASSET_MODE_UNKNOWN);
+  nassertr_always(asset != nullptr, 0);
   off_t length = AAsset_getLength(asset);
   AAsset_close(asset);
   return length;
@@ -252,6 +258,7 @@ scan_directory(vector_string &contents, const Filename &dir) const {
     fullpath = AAssetDir_getNextFileName(asset_dir);
   }
 
+  AAssetDir_close(asset_dir);
   return true;
 }
 
