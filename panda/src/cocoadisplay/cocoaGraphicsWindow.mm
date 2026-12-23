@@ -226,6 +226,7 @@ begin_frame(FrameMode mode, Thread *current_thread) {
       cocoagsg->unlock_context();
       return false;
     }
+    ++_view_focus_locks;
   }
 
   // Make the context current.
@@ -246,6 +247,7 @@ begin_frame(FrameMode mode, Thread *current_thread) {
   if (!_gsg->begin_frame(current_thread)) {
     if (is_windowed) {
       [_view unlockFocus];
+      --_view_focus_locks;
     }
     cocoagsg->unlock_context();
     return false;
@@ -264,8 +266,9 @@ end_frame(FrameMode mode, Thread *current_thread) {
   end_frame_spam(mode);
   nassertv(_gsg != (GraphicsStateGuardian *)NULL);
 
-  if (!_properties.get_fullscreen()) {
+  if (_view_focus_locks > 0) {
     [_view unlockFocus];
+    --_view_focus_locks;
   }
   // Release the context.
   CocoaGraphicsStateGuardian *cocoagsg;

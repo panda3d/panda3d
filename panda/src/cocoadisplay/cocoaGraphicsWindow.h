@@ -98,6 +98,7 @@ private:
   bool _mouse_hidden;
   bool _context_needs_update;
   bool _vsync_enabled = false;
+  int8_t _view_focus_locks = 0;
 
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 1060
   CGDisplayModeRef _fullscreen_mode;
