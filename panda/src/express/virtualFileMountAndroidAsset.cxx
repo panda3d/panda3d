@@ -283,6 +283,7 @@ AssetStreamBuf(AAsset *asset) :
 VirtualFileMountAndroidAsset::AssetStreamBuf::
 ~AssetStreamBuf() {
   AAsset_close(_asset);
+  delete[] eback();
 }
 
 /**
