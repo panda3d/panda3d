@@ -127,21 +127,21 @@ seekoff(streamoff off, ios_seekdir dir, ios_openmode which) {
     size_t n = egptr() - gptr();
     gbump(n);
     _gpos -= n;
-    size_t cur_pos = _gpos;
-    size_t new_pos = cur_pos;
+    streamoff cur_pos = (streamoff)_gpos;
+    streamoff new_pos = cur_pos;
 
     // Now adjust the data pointer appropriately.
     switch (dir) {
     case ios::beg:
-      new_pos = (size_t)off;
+      new_pos = off;
       break;
 
     case ios::cur:
-      new_pos = (size_t)((int)cur_pos + off);
+      new_pos = cur_pos + off;
       break;
 
     case ios::end:
-      new_pos = (size_t)((int)_data.size() + off);
+      new_pos = (streamoff)_data.size() + off;
       break;
 
     default:
@@ -149,28 +149,28 @@ seekoff(streamoff off, ios_seekdir dir, ios_openmode which) {
       break;
     }
 
-    _gpos = new_pos;
+    _gpos = (size_t)new_pos;
     result = new_pos;
   }
 
   if (which & ios::out) {
     // Determine the current file position.
     size_t n = pptr() - pbase();
-    size_t cur_pos = _ppos + n;
-    size_t new_pos = cur_pos;
+    streamoff cur_pos = (streamoff)(_ppos + n);
+    streamoff new_pos = cur_pos;
 
     // Now adjust the data pointer appropriately.
     switch (dir) {
     case ios::beg:
-      new_pos = (size_t)off;
+      new_pos = off;
       break;
 
     case ios::cur:
-      new_pos = (size_t)((int)cur_pos + off);
+      new_pos = cur_pos + off;
       break;
 
     case ios::end:
-      new_pos = (size_t)((int)_data.size() + off);
+      new_pos = (streamoff)_data.size() + off;
       break;
 
     default:
@@ -178,7 +178,7 @@ seekoff(streamoff off, ios_seekdir dir, ios_openmode which) {
       break;
     }
 
-    _ppos = new_pos;
+    _ppos = (size_t)new_pos;
     result = new_pos;
   }
 

@@ -296,6 +296,14 @@ seekoff(streamoff off, ios_seekdir dir, ios_openmode which) {
   // Sync the iostream buffer first.
   sync();
 
+  if (which == ios::in && dir == ios::cur && off == 0 &&
+      (_open_mode & ios::binary)) {
+    // If we are only asking for the current position, there is no need to
+    // discard the read buffer.  (Any pending write has just been flushed by
+    // the sync() above, which already discards the read buffer.)
+    return (streampos)((streamoff)_gpos - (streamoff)(egptr() - gptr()));
+  }
+
   if (which & ios::in) {
     // Determine the current file position.
     size_t n = egptr() - gptr();
