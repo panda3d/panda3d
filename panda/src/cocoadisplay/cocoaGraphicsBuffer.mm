@@ -58,7 +58,11 @@ begin_frame(FrameMode mode, Thread *current_thread) {
     [cocoagsg->_context makeCurrentContext];
   }
 
-  return GLGraphicsBuffer::begin_frame(mode, current_thread);
+  if (!GLGraphicsBuffer::begin_frame(mode, current_thread)) {
+    cocoagsg->unlock_context();
+    return false;
+  }
+  return true;
 }
 
 /**

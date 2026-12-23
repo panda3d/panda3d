@@ -220,8 +220,12 @@ begin_frame(FrameMode mode, Thread *current_thread) {
   }
 
   // Lock the view for drawing.
-  if (!_properties.get_fullscreen()) {
-    nassertr_always([_view lockFocusIfCanDraw], false);
+  bool is_windowed = !_properties.get_fullscreen();
+  if (is_windowed) {
+    if (![_view lockFocusIfCanDraw]) {
+      cocoagsg->unlock_context();
+      return false;
+    }
   }
 
   // Make the context current.
@@ -239,7 +243,15 @@ begin_frame(FrameMode mode, Thread *current_thread) {
   }
 
   _gsg->set_current_properties(&get_fb_properties());
-  return _gsg->begin_frame(current_thread);
+  if (!_gsg->begin_frame(current_thread)) {
+    if (is_windowed) {
+      [_view unlockFocus];
+    }
+    cocoagsg->unlock_context();
+    return false;
+  }
+
+  return true;
 }
 
 /**
