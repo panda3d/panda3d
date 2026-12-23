@@ -123,6 +123,7 @@ streamsize IStreamWrapper::
 seek_gpos_eof() {
   streamsize pos;
   acquire();
+  _istream->clear();
   _istream->seekg(0, std::ios::end);
   pos = _istream->tellg();
   release();
@@ -230,6 +231,7 @@ streamsize OStreamWrapper::
 seek_ppos_eof() {
   streamsize pos;
   acquire();
+  _ostream->clear();
   _ostream->seekp(0, std::ios::end);
 
 #ifdef WIN32_VC
