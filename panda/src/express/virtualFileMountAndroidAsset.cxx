@@ -291,33 +291,50 @@ VirtualFileMountAndroidAsset::AssetStreamBuf::
  */
 streampos VirtualFileMountAndroidAsset::AssetStreamBuf::
 seekoff(streamoff off, ios_seekdir dir, ios_openmode which) {
-  size_t n = egptr() - gptr();
+  // The asset's own position corresponds to the end of the buffer, so we have
+  // to subtract whatever has not been read yet to get the current position.
+  streamoff avail = egptr() - gptr();
+  streamoff end_pos = AAsset_seek(_asset, 0, SEEK_CUR);
+  if (end_pos < 0) {
+    return -1;
+  }
+  streamoff cur_pos = end_pos - avail;
+  streamoff new_pos;
 
-  int whence;
   switch (dir) {
   case std::ios_base::beg:
-    whence = SEEK_SET;
+    new_pos = off;
     break;
   case std::ios_base::cur:
-    if (off == 0) {
-      // Just requesting the current position, no need to void the buffer.
-      return AAsset_seek(_asset, 0, SEEK_CUR) - n;
-
-    } else if (gptr() + off >= eback() && gptr() + off < egptr()) {
-      // We can seek around within the buffer.
-      gbump(off);
-      return AAsset_seek(_asset, 0, SEEK_CUR) - n + off;
-    }
-    whence = SEEK_CUR;
+    new_pos = cur_pos + off;
     break;
   case std::ios_base::end:
-    whence = SEEK_END;
+    new_pos = (streamoff)AAsset_getLength(_asset) + off;
     break;
   default:
-    return pos_type(-1);
+    return -1;
   }
-  gbump(n);
-  return AAsset_seek(_asset, off, whence);
+
+  if (new_pos < 0) {
+    // Can't seek before beginning of file.
+    return -1;
+  }
+
+  if (new_pos >= cur_pos && new_pos <= end_pos) {
+    // We are only asking for the current position, or seeking forward within
+    // the buffer, so there is no need to void the buffer.  We can't do this for
+    // backward seeks, because underflow() may not have filled the beginning of
+    // the buffer.
+    gbump((int)(new_pos - cur_pos));
+    return new_pos;
+  }
+
+  if (AAsset_seek(_asset, new_pos, SEEK_SET) < 0) {
+    // The position is unchanged, so the buffer is still valid.
+    return -1;
+  }
+  gbump((int)avail);
+  return new_pos;
 }
 
 /**
@@ -331,9 +348,7 @@ seekoff(streamoff off, ios_seekdir dir, ios_openmode which) {
  */
 streampos VirtualFileMountAndroidAsset::AssetStreamBuf::
 seekpos(streampos pos, ios_openmode which) {
-  size_t n = egptr() - gptr();
-  gbump(n);
-  return AAsset_seek(_asset, pos, SEEK_SET);
+  return seekoff(pos, std::ios_base::beg, which);
 }
 
 /**
