@@ -2484,7 +2484,11 @@ check_signatures() {
  */
 streampos Multifile::Subfile::
 read_index(istream &read, streampos fpos, Multifile *multifile) {
-  nassertr(read.tellg() - multifile->_offset == fpos, fpos);
+  if (read.tellg() - multifile->_offset != fpos) {
+    // The index is corrupt or truncated, or the stream did not seek properly.
+    _flags |= SF_index_invalid;
+    return 0;
+  }
 
   // First, get the next stream position.  We do this separately, because if
   // it is zero, we don't get anything else.
