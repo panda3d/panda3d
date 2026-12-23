@@ -506,7 +506,7 @@ get_screenshot() {
   RenderBuffer buffer = gsg->get_render_buffer(get_screenshot_buffer_type(),
                                                _window->get_fb_properties());
   if (!gsg->framebuffer_copy_to_ram(tex, 0, -1, this, buffer)) {
-    return nullptr;
+    tex.clear();
   }
 
   window->end_frame(GraphicsOutput::FM_refresh, current_thread);
