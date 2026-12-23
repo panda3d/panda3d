@@ -149,6 +149,11 @@ seekoff(streamoff off, ios_seekdir dir, ios_openmode which) {
       break;
     }
 
+    if (new_pos < 0) {
+      // Can't seek before beginning of file.
+      return -1;
+    }
+
     _gpos = (size_t)new_pos;
     result = new_pos;
   }
@@ -176,6 +181,11 @@ seekoff(streamoff off, ios_seekdir dir, ios_openmode which) {
     default:
       // Shouldn't get here.
       break;
+    }
+
+    if (new_pos < 0) {
+      // Can't seek before beginning of file.
+      return -1;
     }
 
     _ppos = (size_t)new_pos;
