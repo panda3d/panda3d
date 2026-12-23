@@ -172,11 +172,9 @@ TEST_CASE("SubStream sees written data after seeking", "[express]") {
   CHECK(stream.get() == 'e');
 }
 
+// We can't use SKIP() for this, since it requires exceptions to be enabled.
+#if NATIVE_WORDSIZE >= 64
 TEST_CASE("StringStream can seek past 2 GiB", "[express]") {
-  if (sizeof(size_t) < 8) {
-    SKIP("requires a 64-bit platform");
-  }
-
   // Seeking past the end is allowed, so we don't need that much data.
   std::streamoff pos = (std::streamoff)3 << 30;
   StringStream stream("abc");
@@ -187,6 +185,7 @@ TEST_CASE("StringStream can seek past 2 GiB", "[express]") {
   stream.seekp(pos);
   CHECK((std::streamoff)stream.tellp() == pos);
 }
+#endif  // NATIVE_WORDSIZE
 
 TEST_CASE("StringStream refuses to seek before the beginning", "[express]") {
   StringStream stream("abc");
