@@ -119,12 +119,19 @@ seekoff(streamoff off, ios_seekdir dir, ios_openmode which) {
   // Sync the iostream buffer first.
   sync();
 
-  if (which == ios::in && dir == ios::cur && off == 0 && _dest == nullptr) {
-    // If we are only asking for the current position, there is no need to
-    // discard the read buffer.  We can't do this if the stream is also open
-    // for writing, because a write does not invalidate the read buffer.
-    return (streampos)((streamoff)_gpos - (streamoff)_start -
-                       (streamoff)(egptr() - gptr()));
+  if (which == ios::in && dir != ios::end && _dest == nullptr) {
+    // If we are only asking for the current position, or seeking forward to a
+    // position that is already in the buffer, we can keep the buffer.  We can't
+    // do this for backward seeks, because underflow() may not have filled the
+    // beginning of the buffer, or if the stream is also open for writing,
+    // because a write does not invalidate the read buffer.
+    streamoff avail = egptr() - gptr();
+    streamoff cur_pos = (streamoff)_gpos - (streamoff)_start - avail;
+    streamoff skip = (dir == ios::beg) ? off - cur_pos : off;
+    if (skip >= 0 && skip <= avail) {
+      gbump((int)skip);
+      return (streampos)(cur_pos + skip);
+    }
   }
 
   if (which & ios::in) {
