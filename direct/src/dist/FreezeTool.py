@@ -83,10 +83,25 @@ defaultHiddenImports = {
     'matplotlib.font_manager': ['encodings.mac_roman'],
     'matplotlib.backends._backend_tk': ['tkinter'],
     'direct.particles': ['direct.particles.ParticleManagerGlobal'],
+    # numpy 1.x hidden imports
     'numpy.core._multiarray_umath': [
         'numpy.core._internal',
         'numpy.core._dtype_ctypes',
         'numpy.core._methods',
+    ],
+    # numpy 2.x hidden imports
+    'numpy._core._multiarray_umath': [
+        'numpy._core._dtype',
+        'numpy._core._dtype_ctypes',
+        'numpy._core._exceptions',
+        'numpy._core._internal',
+        'numpy._core._methods',
+        'numpy._core.arrayprint',
+        'numpy._core.numeric',
+        'numpy._core.printoptions',
+        'numpy._globals',
+        'numpy.dtypes',
+        'numpy.exceptions',
     ],
     'panda3d.core': ['enum'],
     'pandas.compat': ['lzma', 'cmath'],
