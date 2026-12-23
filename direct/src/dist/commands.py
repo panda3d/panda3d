@@ -812,11 +812,13 @@ class build_apps(setuptools.Command):
             shutil.move(src, dst)
 
         # Write out Info.plist
+        version = self.distribution.get_version()
         plist = {
             'CFBundleName': appname,
             'CFBundleDisplayName': appname, #TODO use name from setup.py/cfg
-            'CFBundleIdentifier': '', #TODO
-            'CFBundleVersion': '0.0.0', #TODO get from setup.py
+            'CFBundleIdentifier': self.application_id or '',
+            'CFBundleVersion': version,
+            'CFBundleShortVersionString': version,
             'CFBundlePackageType': 'APPL',
             'CFBundleSignature': '', #TODO
             'CFBundleExecutable': self.macos_main_app,
