@@ -200,9 +200,10 @@ seekoff(streamoff off, ios_seekdir dir, ios_openmode which) {
     return -1;
   }
 
-  gbump(n);
-
   if (_source->rdbuf()->pubseekpos(0, ios::in) == (streampos)0) {
+    // Don't empty the buffer until we know that the source could be rewound.
+    gbump(n);
+
     _source->clear();
     _z_source.next_in = Z_NULL;
     _z_source.avail_in = 0;
