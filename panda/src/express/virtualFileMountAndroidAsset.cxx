@@ -208,6 +208,10 @@ bool VirtualFileMountAndroidAsset::
 get_system_info(const Filename &file, SubfileInfo &info) {
   off_t start, length;
   int fd = get_fd(file, &start, &length);
+  if (fd < 0) {
+    // Doesn't exist, or is compressed.
+    return false;
+  }
 
 #ifndef NDEBUG
   // Double-check that this fd actually points to the apk.
