@@ -2257,7 +2257,9 @@ read_index() {
   // Now read the index out.
   streampos curr_pos = read->tellg() - _offset;
   _next_index = normalize_streampos(curr_pos);
-  if (_next_index > curr_pos) {
+  if (_next_index > curr_pos &&
+      read->rdbuf()->pubseekpos(_offset + _next_index, ios::in) == (streampos)-1) {
+    // This stream doesn't support seeking, so read up to that point instead.
     read->ignore(_next_index - curr_pos);
   }
   _last_index = 0;
@@ -2295,7 +2297,9 @@ read_index() {
     streampos curr_pos = read->tellg() - _offset;
     bytes_skipped = index_forward - normalize_streampos(curr_pos);
     _next_index = index_forward;
-    if (_next_index > curr_pos) {
+    if (_next_index > curr_pos &&
+        read->rdbuf()->pubseekpos(_offset + _next_index, ios::in) == (streampos)-1) {
+      // This stream doesn't support seeking, so read up to that point instead.
       read->ignore(_next_index - curr_pos);
     }
     subfile = new Subfile;
