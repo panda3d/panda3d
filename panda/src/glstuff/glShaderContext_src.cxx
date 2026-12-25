@@ -2197,6 +2197,13 @@ disable_shader_vertex_arrays() {
     }
   }
 
+  // The injected instance matrix isn't listed in _vertex_attribs.
+  if (_instance_mat_index >= 0) {
+    for (int i = 0; i < 3; ++i) {
+      _glgsg->disable_vertex_attrib_array(_instance_mat_index + i);
+    }
+  }
+
   _glgsg->report_my_gl_errors();
 }
 
