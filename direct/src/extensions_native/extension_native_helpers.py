@@ -3,10 +3,13 @@ from __future__ import annotations
 __all__ = ["Dtool_ObjectToDict", "Dtool_funcToMethod"]
 
 from collections.abc import Callable
-
+from panda3d.core import Dtool_AddToDictionary
 
 def Dtool_ObjectToDict(cls, name, obj):
-    cls.DtoolClassDict[name] = obj
+    """Adds obj to the given class under the given name.  Use this instead of
+    writing to cls.DtoolClassDict directly, which does not invalidate Python's
+    type cache, so that the change may not be seen."""
+    Dtool_AddToDictionary(cls, name, obj)
 
 
 def Dtool_funcToMethod(func: Callable, cls, method_name: str | None = None) -> None:
@@ -16,4 +19,4 @@ def Dtool_funcToMethod(func: Callable, cls, method_name: str | None = None) -> N
     func.__self__ = None  # type: ignore[attr-defined]
     if not method_name:
         method_name = func.__name__
-    cls.DtoolClassDict[method_name] = func
+    Dtool_AddToDictionary(cls, method_name, func)
