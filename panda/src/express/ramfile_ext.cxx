@@ -72,6 +72,8 @@ readlines() {
 
     PyList_Append(lst, py_line);
     Py_DECREF(py_line);
+
+    line = _this->readline();
   }
 
   return lst;
