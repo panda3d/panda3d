@@ -1949,12 +1949,9 @@ set_state_and_transform(const RenderState *target_rs,
       }
     }
 
-    // Skip the bind if the current variant can still render the new object.
-    // Presumably binding a new shader is more expensive than the extra
-    // overhead from the instancing additions to the shader.
-    if (_bound_variant != variant &&
-        (_bound_variant & ~VB_instancing) != variant) {
-
+    // Note that we can't keep an instancing variant bound to render an object
+    // without instances, since nothing would supply the instance matrix.
+    if (_bound_variant != variant) {
       auto it = _linked_programs.find({variant});
       if (it != _linked_programs.end()) {
         GLuint program = it->_program;
@@ -1977,10 +1974,8 @@ set_state_and_transform(const RenderState *target_rs,
           return false;
         }
       }
-    }
 
-    if (_bound_variant != variant) {
-      // If we bound a different program, we must respecify all uniforms.
+      // Since we bound a different program, we must respecify all uniforms.
       _bound_variant = variant;
       _force_respecify |= _uniform_data_deps | Shader::D_alpha_test;
     }
