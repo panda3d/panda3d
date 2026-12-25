@@ -320,7 +320,13 @@ finish_send_update(DCPacker &packer) {
   if (pack_ok) {
     Datagram dg(packer.get_data(), packer.get_length());
     nassertv(_repository != nullptr);
+#if defined(HAVE_PYTHON) && defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
+    Py_BEGIN_ALLOW_THREADS
     _repository->send_datagram(dg);
+    Py_END_ALLOW_THREADS
+#else
+    _repository->send_datagram(dg);
+#endif
 
   } else {
 #ifndef NDEBUG

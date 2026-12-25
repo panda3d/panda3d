@@ -31,6 +31,26 @@
 using std::endl;
 using std::string;
 
+#if defined(HAVE_PYTHON) && !defined(CPPPARSER)
+namespace {
+  // Holds the GIL for the duration of a scope.  No-op with SIMPLE_THREADS,
+  // since in that case BLOCKING functions never release the GIL.
+  class GILHolder {
+  public:
+#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
+    GILHolder() : _state(PyGILState_Ensure()) {}
+    ~GILHolder() { PyGILState_Release(_state); }
+  private:
+    PyGILState_STATE _state;
+#else
+    GILHolder() {}
+#endif
+    GILHolder(const GILHolder &) = delete;
+    GILHolder &operator =(const GILHolder &) = delete;
+  };
+}
+#endif
+
 const string CConnectionRepository::_overflow_event_name = "CRDatagramOverflow";
 
 #ifndef CPPPARSER
@@ -282,16 +302,10 @@ check_datagram() {
       // For now, we need to stuff this field onto the Python structure, to
       // support legacy code that expects to find it there.
       if (_python_repository != nullptr) {
-#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
-        PyGILState_STATE gstate;
-        gstate = PyGILState_Ensure();
-#endif
+        GILHolder holder;
         PyObject *value = PyLong_FromUnsignedLongLong(_msg_sender);
         PyObject_SetAttrString(_python_repository, "msgSender", value);
         Py_DECREF(value);
-#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
-        PyGILState_Release(gstate);
-#endif
       }
 #endif  // HAVE_PYTHON
     }
@@ -421,7 +435,9 @@ send_datagram(const Datagram &dg) {
       dg.dump_hex(s);
       s << "Message data: " << dg.get_data() << endl;
 
+      // This is a BLOCKING method, so grab the GIL.
       string message = s.str();
+      GILHolder holder;
       PyErr_SetString(exc_type, message.c_str());
 #endif
     }
@@ -680,10 +696,7 @@ do_check_datagram() {
 bool CConnectionRepository::
 handle_update_field() {
 #ifdef HAVE_PYTHON
-#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
-  PyGILState_STATE gstate;
-  gstate = PyGILState_Ensure();
-#endif
+  GILHolder holder;
 
   PStatTimer timer(_update_pcollector);
   unsigned int do_id = _di.get_uint32();
@@ -721,9 +734,6 @@ handle_update_field() {
         if (!cNeverDisable) {
           // in quiet zone and distobj is disable-able drop update on the
           // floor
-#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
-          PyGILState_Release(gstate);
-#endif
           return true;
         }
       }
@@ -737,19 +747,13 @@ handle_update_field() {
       Py_DECREF(distobj);
 
       if (PyErr_Occurred()) {
-#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
-        PyGILState_Release(gstate);
-#endif
         return false;
       }
     }
 
   }
 
-#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
-  PyGILState_Release(gstate);
-#endif
-  #endif  // HAVE_PYTHON
+#endif  // HAVE_PYTHON
   return true;
 }
 
@@ -765,10 +769,7 @@ handle_update_field() {
 bool CConnectionRepository::
 handle_update_field_owner() {
 #ifdef HAVE_PYTHON
-#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
-  PyGILState_STATE gstate;
-  gstate = PyGILState_Ensure();
-#endif
+  GILHolder holder;
 
   PStatTimer timer(_update_pcollector);
   unsigned int do_id = _di.get_uint32();
@@ -817,9 +818,6 @@ handle_update_field_owner() {
         Py_DECREF(distobjOV);
 
         if (PyErr_Occurred()) {
-#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
-          PyGILState_Release(gstate);
-#endif
           return false;
         }
       }
@@ -858,18 +856,12 @@ handle_update_field_owner() {
         Py_DECREF(distobj);
 
         if (PyErr_Occurred()) {
-#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
-          PyGILState_Release(gstate);
-#endif
           return false;
         }
       }
     }
   }
 
-#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
-  PyGILState_Release(gstate);
-#endif
 #endif  // HAVE_PYTHON
 
   return true;
@@ -912,10 +904,7 @@ describe_message(std::ostream &out, const string &prefix,
 
     #ifdef HAVE_PYTHON
     if (_python_repository != nullptr) {
-#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
-      PyGILState_STATE gstate;
-      gstate = PyGILState_Ensure();
-#endif
+      GILHolder holder;
 
       PyObject *msgId = PyLong_FromUnsignedLong(msg_type);
       nassertv(msgId != nullptr);
@@ -939,10 +928,6 @@ describe_message(std::ostream &out, const string &prefix,
       Py_DECREF(methodName);
       Py_DECREF(msgId);
       Py_DECREF(result);
-
-#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
-      PyGILState_Release(gstate);
-#endif
     }
     #endif
     if (msgName.length() == 0) {
@@ -961,10 +946,7 @@ describe_message(std::ostream &out, const string &prefix,
 
     #ifdef HAVE_PYTHON
     if (_python_repository != nullptr) {
-#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
-      PyGILState_STATE gstate;
-      gstate = PyGILState_Ensure();
-#endif
+      GILHolder holder;
 
       PyObject *doId2do =
         PyObject_GetAttrString(_python_repository, "doId2do");
@@ -986,10 +968,6 @@ describe_message(std::ostream &out, const string &prefix,
         dclass = (DCClass *)PyLong_AsVoidPtr(dclass_this);
         Py_DECREF(dclass_this);
       }
-
-#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
-      PyGILState_Release(gstate);
-#endif
     }
     #endif  // HAVE_PYTHON
 
