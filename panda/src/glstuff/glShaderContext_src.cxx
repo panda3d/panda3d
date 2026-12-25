@@ -2383,11 +2383,15 @@ update_shader_vertex_arrays(ShaderContext *prev, bool force) {
 
     if ((_bound_variant & VB_instancing) != 0 && _instance_mat_index >= 0) {
       if (_glgsg->_instance_buffer == 0) {
-        static const GLfloat ident_data[] = {0, 0, 0, 1};
+        static const GLfloat ident_data[3][4] = {
+          {1, 0, 0, 0},
+          {0, 1, 0, 0},
+          {0, 0, 1, 0},
+        };
         for (int i = 0; i < 3; ++i) {
           GLint p = _instance_mat_index + i;
           _glgsg->disable_vertex_attrib_array(p);
-          _glgsg->_glVertexAttrib4fv(p, ident_data);
+          _glgsg->_glVertexAttrib4fv(p, ident_data[i]);
         }
       } else {
         _glgsg->_glBindBuffer(GL_ARRAY_BUFFER, _glgsg->_instance_buffer);
