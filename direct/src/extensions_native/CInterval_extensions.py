@@ -1,8 +1,8 @@
 from panda3d.direct import CInterval
-from .extension_native_helpers import Dtool_funcToMethod
+from .extension_native_helpers import Dtool_ObjectToDict, Dtool_funcToMethod
 from direct.directnotify.DirectNotifyGlobal import directNotify
 
-CInterval.DtoolClassDict["notify"] = directNotify.newCategory("Interval")
+Dtool_ObjectToDict(CInterval, "notify", directNotify.newCategory("Interval"))
 
 #####################################################################
 def setT(self, t):
@@ -12,7 +12,10 @@ def setT(self, t):
     self.setT_Old(t)
     self.privPostEvent()
 
-CInterval.DtoolClassDict["setT_Old"] = CInterval.setT
+# Don't do this again if this module is reloaded, since CInterval.setT will then
+# refer to the above override, causing infinite recursion.
+if "setT_Old" not in CInterval.DtoolClassDict:
+    Dtool_ObjectToDict(CInterval, "setT_Old", CInterval.setT)
 Dtool_funcToMethod(setT, CInterval)
 del setT
 #####################################################################

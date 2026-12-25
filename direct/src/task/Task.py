@@ -29,6 +29,7 @@ except ImportError:
 
 from panda3d.core import *
 from direct.extensions_native import HTTPChannel_extensions
+from direct.extensions_native.extension_native_helpers import Dtool_ObjectToDict
 
 def print_exc_plus():
     """
@@ -84,15 +85,15 @@ Task = PythonTask
 # true Python class.
 # We can't override 'done', which is already a known method.  We have a
 # special check in PythonTask for when the method is being returned.
-#Task.DtoolClassDict['done'] = done
-Task.DtoolClassDict['cont'] = cont
-Task.DtoolClassDict['again'] = again
-Task.DtoolClassDict['pickup'] = pickup
-Task.DtoolClassDict['exit'] = exit
+#Dtool_ObjectToDict(Task, 'done', done)
+Dtool_ObjectToDict(Task, 'cont', cont)
+Dtool_ObjectToDict(Task, 'again', again)
+Dtool_ObjectToDict(Task, 'pickup', pickup)
+Dtool_ObjectToDict(Task, 'exit', exit)
 
 # Alias the AsyncTaskPause constructor as Task.pause().
 pause = AsyncTaskPause
-Task.DtoolClassDict['pause'] = staticmethod(pause)
+Dtool_ObjectToDict(Task, 'pause', staticmethod(pause))
 
 gather = Task.gather
 
@@ -101,7 +102,7 @@ def sequence(*taskList):
     for task in taskList:
         seq.addTask(task)
     return seq
-Task.DtoolClassDict['sequence'] = staticmethod(sequence)
+Dtool_ObjectToDict(Task, 'sequence', staticmethod(sequence))
 
 def loop(*taskList):
     seq = AsyncTaskSequence('loop')
@@ -109,7 +110,7 @@ def loop(*taskList):
         seq.addTask(task)
     seq.setRepeatCount(-1)
     return seq
-Task.DtoolClassDict['loop'] = staticmethod(loop)
+Dtool_ObjectToDict(Task, 'loop', staticmethod(loop))
 
 class TaskManager:
     notify = directNotify.newCategory("TaskManager")

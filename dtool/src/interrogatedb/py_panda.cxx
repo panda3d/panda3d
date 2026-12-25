@@ -723,24 +723,72 @@ PyObject *Dtool_BorrowThisReference(PyObject *self, PyObject *args) {
   return nullptr;
 }
 
-// We do expose a dictionay for dtool classes .. this should be removed at
-// some point..
-EXPCL_PYPANDA PyObject *
-Dtool_AddToDictionary(PyObject *self1, PyObject *args) {
-  PyObject *self;
-  PyObject *subject;
+/**
+ * Adds an item to the type dictionary of a Dtool class, taking the class, the
+ * name and the value.  This should be used instead of writing to the class'
+ * DtoolClassDict directly, since CPython needs to be told to invalidate its
+ * type cache, which may otherwise keep a stale pointer to the old value.
+ *
+ * If given a Python class that inherits from a Dtool class, the item is added
+ * to the Dtool class, like when accessing DtoolClassDict on the Python class.
+ */
+PyObject *Dtool_AddToDictionary(PyObject *self, PyObject *args) {
+  PyObject *cls;
   PyObject *key;
-  if (PyArg_ParseTuple(args, "OSO", &self, &key, &subject)) {
-    PyObject *dict = ((PyTypeObject *)self)->tp_dict;
-    if (dict == nullptr || !PyDict_Check(dict)) {
-      return Dtool_Raise_TypeError("No dictionary On Object");
-    } else {
-      PyDict_SetItem(dict, key, subject);
-    }
-  }
-  if (PyErr_Occurred()) {
+  PyObject *value;
+  if (!PyArg_ParseTuple(args, "O!OO:Dtool_AddToDictionary", &PyType_Type, &cls, &key, &value)) {
     return nullptr;
   }
+
+#if PY_MAJOR_VERSION >= 3
+  if (!PyUnicode_Check(key)) {
+#else
+  if (!PyString_Check(key) && !PyUnicode_Check(key)) {
+#endif
+    return PyErr_Format(PyExc_TypeError, "attribute name must be string, not '%.200s'",
+                        Py_TYPE(key)->tp_name);
+  }
+
+  // Find the class that owns the DtoolClassDict.
+  PyTypeObject *owner = nullptr;
+  PyObject *mro = ((PyTypeObject *)cls)->tp_mro;
+  if (mro != nullptr) {
+    Py_ssize_t num_bases = PyTuple_GET_SIZE(mro);
+    for (Py_ssize_t i = 0; i < num_bases; ++i) {
+      PyObject *base = PyTuple_GET_ITEM(mro, i);
+      if (!PyType_Check(base)) {
+        // Could be an old-style class in Python 2.
+        continue;
+      }
+      PyObject *dict = ((PyTypeObject *)base)->tp_dict;
+      if (dict != nullptr && PyDict_GetItemString(dict, "DtoolClassDict") == dict) {
+        owner = (PyTypeObject *)base;
+        break;
+      }
+    }
+  }
+  if (owner == nullptr) {
+    return PyErr_Format(PyExc_TypeError, "%.200s is not a Dtool class",
+                        ((PyTypeObject *)cls)->tp_name);
+  }
+
+  // The type cache only has a borrowed reference to the old value, so keep it
+  // alive until the cache has been invalidated.
+  PyObject *old_value;
+  int result;
+  Py_BEGIN_CRITICAL_SECTION(owner->tp_dict);
+  result = PyDict_GetItemRef(owner->tp_dict, key, &old_value);
+  if (result >= 0) {
+    result = PyDict_SetItem(owner->tp_dict, key, value);
+  }
+  Py_END_CRITICAL_SECTION();
+  if (result < 0) {
+    Py_XDECREF(old_value);
+    return nullptr;
+  }
+  PyType_Modified(owner);
+  Py_XDECREF(old_value);
+
   Py_INCREF(Py_None);
   return Py_None;
 }
