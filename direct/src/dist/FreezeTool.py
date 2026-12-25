@@ -135,6 +135,7 @@ hiddenImports = {
 
 if sys.version_info >= (3,):
     hiddenImports['matplotlib.backends._backend_tk'] = ['tkinter']
+    hiddenImports['panda3d.core'] = ['enum']
 else:
     hiddenImports['matplotlib.backends._backend_tk'] = ['Tkinter']
 
