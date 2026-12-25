@@ -405,10 +405,11 @@ seekoff(std::streamoff off, ios_seekdir dir, ios_openmode which) {
     return -1;
   }
 
-  size_t n = egptr() - gptr();
-  gbump(n);
-
   if (_source->rdbuf()->pubseekpos(0, std::ios::in) == (std::streampos)0) {
+    // Don't empty the buffer until we know that the source could be rewound.
+    size_t n = egptr() - gptr();
+    gbump(n);
+
     int result = EVP_DecryptInit(_read_ctx, nullptr, nullptr, nullptr);
     nassertr_always(result > 0, -1);
 

@@ -181,6 +181,11 @@ def find_spec(fullname, path=None, target=None):
     if spec:
         spec.has_location = True
         spec.origin = sys.executable
+        state = getattr(spec, 'loader_state', None)
+        if state is not None:
+            state.filename = sys.executable
+        if spec.submodule_search_locations:
+            del spec.submodule_search_locations[:]
     return spec
 
 def get_data(path):
@@ -189,6 +194,29 @@ def get_data(path):
 
 FrozenImporter.find_spec = find_spec
 FrozenImporter.get_data = get_data
+
+# Also fix up the frozen modules that were already imported during startup,
+# before this site.py had a chance to patch FrozenImporter.  This is only
+# needed on Python 3.11+, which sets __file__ and __path__ of frozen modules
+# to locations in the stdlib directory.
+if sys.version_info >= (3, 11):
+    _mod = _spec = _state = _path = None
+    for _mod in list(sys.modules.values()):
+        _spec = getattr(_mod, '__spec__', None)
+        if _spec is not None and _spec.loader is FrozenImporter:
+            _spec.origin = sys.executable
+            _spec.has_location = True
+            _state = getattr(_spec, 'loader_state', None)
+            if _state is not None:
+                _state.filename = sys.executable
+            if getattr(_mod, '__file__', None) is not None:
+                _mod.__file__ = sys.executable
+            if _spec.submodule_search_locations:
+                del _spec.submodule_search_locations[:]
+            _path = getattr(_mod, '__path__', None)
+            if _path and isinstance(_path, list):
+                del _path[:]
+    del _mod, _spec, _state, _path
 """
 
 SITE_PY_ANDROID = """
@@ -792,7 +820,7 @@ class build_apps(setuptools.Command):
             'CFBundlePackageType': 'APPL',
             'CFBundleSignature': '', #TODO
             'CFBundleExecutable': self.macos_main_app,
-            'NSHighResolutionCapable': 'True',
+            'NSHighResolutionCapable': True,
         }
 
         icon = self.icon_objects.get(

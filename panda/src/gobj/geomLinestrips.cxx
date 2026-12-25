@@ -243,7 +243,8 @@ decompose_impl() const {
  */
 CPT(GeomVertexArrayData) GeomLinestrips::
 rotate_impl() const {
-  // To rotate a line strip, we just reverse the vertices.
+  // To rotate a line strip, we just reverse the vertices of each strip,
+  // leaving the strip-cut index between the strips in place.
   CPTA_int ends = get_ends();
   PT(GeomVertexArrayData) new_vertices = make_index_data();
   new_vertices->set_num_rows(get_num_vertices());
@@ -257,6 +258,14 @@ rotate_impl() const {
     CPTA_int::const_iterator ei;
     for (ei = ends.begin(); ei != ends.end(); ++ei) {
       int end = (*ei);
+      bool has_cut = (ei != ends.begin());
+      if (has_cut) {
+        // Copy the strip-cut index between line strips.
+        from.set_row_unsafe(begin);
+        to.set_data1i(from.get_data1i());
+        ++begin;
+      }
+
       for (int vi = end - 1; vi >= begin; --vi) {
         from.set_row_unsafe(vi);
         to.set_data1i(from.get_data1i());
@@ -269,12 +278,21 @@ rotate_impl() const {
   } else {
     // Nonindexed case.
     int first_vertex = get_first_vertex();
+    int strip_cut_index = get_strip_cut_index();
     GeomVertexWriter to(new_vertices, 0);
 
     int begin = 0;
     CPTA_int::const_iterator ei;
     for (ei = ends.begin(); ei != ends.end(); ++ei) {
       int end = (*ei);
+      bool has_cut = (ei != ends.begin());
+      if (has_cut) {
+        // The result is indexed, so the unused vertex between the line
+        // strips becomes a strip-cut index.
+        to.set_data1i(strip_cut_index);
+        ++begin;
+      }
+
       for (int vi = end - 1; vi >= begin; --vi) {
         to.set_data1i(vi + first_vertex);
       }

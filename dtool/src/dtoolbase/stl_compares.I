@@ -147,8 +147,8 @@ operator () (const Key &a, const Key &b) const {
 template<class Key>
 INLINE size_t floating_point_hash<Key>::
 add_hash(size_t hash, const Key &key) const {
-  uint32_t key32 = (uint32_t)(key / _threshold + 0.5f);
-  return AddHash::add_hash(hash, &key32, 1);
+  Key rounded = cfloor(key / _threshold + 0.5f);
+  return AddHash::add_hash(hash, &rounded, 1);
 }
 
 /**

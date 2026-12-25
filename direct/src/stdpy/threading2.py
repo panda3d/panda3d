@@ -386,7 +386,7 @@ class _Event(_Verbose):
 # Active thread administration
 _active_limbo_lock = _allocate_lock()
 _active: dict[int, Thread] = {}    # maps thread id to Thread object
-_limbo = {}
+_limbo: dict[Thread, Thread] = {}
 
 
 # Main class for threads

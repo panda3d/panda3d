@@ -2277,7 +2277,8 @@ update_shader_vertex_arrays(ShaderContext *prev, bool force) {
     Geom::NumericType numeric_type;
     int start, stride, num_values;
 
-    GLint max_p = 0;
+    // The attribute arrays enabled for this shader.
+    BitMask32 used_attribs;
 
     for (const VertexAttrib &attrib : _vertex_attribs) {
       if ((_bound_variant & attrib._variant_mask) != attrib._variant_mask) {
@@ -2299,7 +2300,6 @@ update_shader_vertex_arrays(ShaderContext *prev, bool force) {
       }
 
       GLint p = attrib._location;
-      max_p = max(max_p, p + attrib._num_locations);
 
       // Don't apply vertex colors if they are disabled with a ColorAttrib.
       int num_elements, element_stride, divisor;
@@ -2318,6 +2318,7 @@ update_shader_vertex_arrays(ShaderContext *prev, bool force) {
         GLenum type = _glgsg->get_numeric_type(numeric_type);
         for (int i = 0; i < num_elements; ++i) {
           _glgsg->enable_vertex_attrib_array(p);
+          used_attribs.set_bit(p);
 
           if (numeric_type == GeomEnums::NT_packed_dabc) {
             // GL_BGRA is a special accepted value available since OpenGL 3.2.
@@ -2395,17 +2396,19 @@ update_shader_vertex_arrays(ShaderContext *prev, bool force) {
         for (int i = 0; i < 3; ++i) {
           GLint p = _instance_mat_index + i;
           _glgsg->enable_vertex_attrib_array(p);
+          used_attribs.set_bit(p);
           _glgsg->set_vertex_attrib_divisor(p, 1);
           _glgsg->_glVertexAttribPointer(p, 4, GL_FLOAT, GL_FALSE, 48, (void *)((uintptr_t)i * 16u));
         }
       }
-      max_p = std::max(max_p, _instance_mat_index + 3);
     }
 
-    // Disable attribute arrays we don't use.
-    GLint highest_p = _glgsg->_enabled_vertex_attrib_arrays.get_highest_on_bit() + 1;
-    for (GLint p = max_p; p < highest_p; ++p) {
-      _glgsg->disable_vertex_attrib_array(p);
+    // Disable all attribute arrays we don't use.
+    BitMask32 unused_attribs = _glgsg->_enabled_vertex_attrib_arrays & ~used_attribs;
+    for (int p = 0; p < 32; ++p) {
+      if (unused_attribs.get_bit(p)) {
+        _glgsg->disable_vertex_attrib_array(p);
+      }
     }
   }
 

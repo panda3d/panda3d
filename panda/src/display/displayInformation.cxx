@@ -267,7 +267,7 @@ get_display_mode_bits_per_pixel (int display_index) {
  */
 double DisplayInformation::
 get_display_mode_refresh_rate (int display_index) {
-  int value;
+  double value;
 
   value = 0;
   if (display_index >= 0 && display_index < _total_display_modes) {

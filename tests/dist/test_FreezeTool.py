@@ -62,8 +62,7 @@ def test_Freezer_getModulePath_getModuleStar(tmp_path):
         sys.path = backup
 
 
-@pytest.mark.parametrize("use_console", (False, True))
-def test_Freezer_generateRuntimeFromStub(tmp_path, use_console):
+def _find_deploy_stub(use_console=True):
     try:
         # If installed as a wheel
         import panda3d_tools
@@ -86,6 +85,26 @@ def test_Freezer_generateRuntimeFromStub(tmp_path, use_console):
     if not os.path.isfile(stub_file):
         pytest.skip("Unable to find deploy-stub executable")
 
+    return stub_file, bin_dir
+
+
+def _run_runtime(target, bin_dir):
+    env = None
+    if sys.platform == "win32":
+        env = dict(os.environ)
+        if not os.environ.get('PATH'):
+            env['PATH'] = bin_dir
+        else:
+            env['PATH'] = bin_dir + os.pathsep + os.environ['PATH']
+
+    output = subprocess.check_output(target, env=env)
+    return output.replace(b'\r\n', b'\n')
+
+
+@pytest.mark.parametrize("use_console", (False, True))
+def test_Freezer_generateRuntimeFromStub(tmp_path, use_console):
+    stub_file, bin_dir = _find_deploy_stub(use_console)
+    suffix = '.exe' if sys.platform == 'win32' else ''
     target = str(tmp_path / ('stubtest' + suffix))
 
     freezer = Freezer()
@@ -97,19 +116,64 @@ def test_Freezer_generateRuntimeFromStub(tmp_path, use_console):
     freezer.done(addStartupModules=True)
     assert '__main__' in dict(freezer.getModuleDefs())
 
-    freezer.generateRuntimeFromStub(target, open(stub_file, 'rb'), use_console)
+    with open(stub_file, 'rb') as stub:
+        freezer.generateRuntimeFromStub(target, stub, use_console)
 
     if sys.platform == 'darwin' and platform.machine().lower() == 'arm64':
         # Not supported; see #1348
         return
 
-    env = None
-    if sys.platform == "win32":
-        env = dict(os.environ)
-        if not os.environ.get('PATH'):
-            env['PATH'] = bin_dir
-        else:
-            env['PATH'] = bin_dir + os.pathsep + os.environ['PATH']
+    output = _run_runtime(target, bin_dir)
+    assert output == b'Module imported\nHello world\n'
 
-    output = subprocess.check_output(target, env=env)
-    assert output.replace(b'\r\n', b'\n') == b'Module imported\nHello world\n'
+
+def test_Freezer_frozen_module_file_path(tmpdir):
+    # Frozen modules and packages should have __file__ set to the executable
+    # by the site.py that build_apps injects; see #1913.  Frozen packages
+    # should have an empty __path__, so that the path-based finders don't go
+    # looking for submodules in the stdlib dir of the build machine.
+    pytest.importorskip('setuptools')
+    from direct.dist.commands import SITE_PY
+
+    stub_file, bin_dir = _find_deploy_stub()
+    suffix = '.exe' if sys.platform == 'win32' else ''
+    target = str(tmpdir.join('filetest' + suffix))
+
+    src = tmpdir.join('src')
+    src.mkdir()
+    src.join('testmod.py').write('')
+    pkg = src.join('testpkg')
+    pkg.mkdir()
+    pkg.join('__init__.py').write('')
+    pkg.join('submod.py').write('')
+
+    freezer = Freezer(path=[str(src)] + sys.path)
+    freezer.addModule('site', filename='site.py', text=SITE_PY)
+    freezer.addModule('testmod')
+    freezer.addModule('testpkg')
+    freezer.addModule('testpkg.submod')
+    freezer.addModule('__main__', filename='main.py', text=(
+        'import sys, codecs, encodings, testmod, testpkg, testpkg.submod\n'
+        'print(sys.executable)\n'
+        'print(testmod.__file__)\n'
+        'print(testpkg.__file__)\n'
+        'print(testpkg.submod.__file__)\n'
+        'print(list(testpkg.__path__))\n'
+        'print(getattr(codecs, "__file__", sys.executable))\n'
+        'print(list(encodings.__path__))\n'
+    ))
+    freezer.done(addStartupModules=True)
+    with open(stub_file, 'rb') as stub:
+        freezer.generateRuntimeFromStub(target, stub, True)
+
+    if sys.platform == 'darwin' and platform.machine().lower() == 'arm64':
+        # Not supported; see #1348
+        return
+
+    lines = _run_runtime(target, bin_dir).decode().splitlines()
+    assert len(lines) == 7
+    executable = lines[0]
+    assert lines[1:4] == [executable] * 3
+    assert lines[4] == '[]'
+    assert lines[5] == executable
+    assert lines[6] == '[]'

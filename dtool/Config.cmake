@@ -264,7 +264,7 @@ if(BUILD_INTERROGATE)
     panda3d-interrogate
 
     GIT_REPOSITORY https://github.com/panda3d/interrogate.git
-    GIT_TAG 47ff6da7705062b1bc7f9847fc8ca0c92b82e6eb
+    GIT_TAG 975bbee18f9fc877a5145e0d5df12000f9bf6e4a
 
     PREFIX ${_interrogate_dir}
     CMAKE_ARGS

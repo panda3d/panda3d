@@ -39,8 +39,11 @@ VirtualFileMountAndroidAsset::
  */
 int VirtualFileMountAndroidAsset::
 get_fd(const Filename &file, off_t *start, off_t *length) const {
-  AAsset* asset;
+  AAsset *asset;
   asset = AAssetManager_open(_asset_mgr, file.c_str(), AASSET_MODE_UNKNOWN);
+  if (asset == nullptr) {
+    return -1;
+  }
 
   int fd = AAsset_openFileDescriptor(asset, start, length);
   AAsset_close(asset);
@@ -120,8 +123,10 @@ read_file(const Filename &file, bool do_uncompress,
   // Reserve enough space to hold the entire file.
   off_t file_size = AAsset_getLength(asset);
   if (file_size == 0) {
+    AAsset_close(asset);
     return true;
-  } else if (file_size > 0) {
+  }
+  else if (file_size > 0) {
     result.reserve((size_t)file_size);
   }
 
@@ -175,7 +180,8 @@ get_file_size(const Filename &file, std::istream *in) const {
  */
 streamsize VirtualFileMountAndroidAsset::
 get_file_size(const Filename &file) const {
-  AAsset* asset = AAssetManager_open(_asset_mgr, file.c_str(), AASSET_MODE_UNKNOWN);
+  AAsset *asset = AAssetManager_open(_asset_mgr, file.c_str(), AASSET_MODE_UNKNOWN);
+  nassertr_always(asset != nullptr, 0);
   off_t length = AAsset_getLength(asset);
   AAsset_close(asset);
   return length;
@@ -208,6 +214,10 @@ bool VirtualFileMountAndroidAsset::
 get_system_info(const Filename &file, SubfileInfo &info) {
   off_t start, length;
   int fd = get_fd(file, &start, &length);
+  if (fd < 0) {
+    // Doesn't exist, or is compressed.
+    return false;
+  }
 
 #ifndef NDEBUG
   // Double-check that this fd actually points to the apk.
@@ -248,6 +258,7 @@ scan_directory(vector_string &contents, const Filename &dir) const {
     fullpath = AAssetDir_getNextFileName(asset_dir);
   }
 
+  AAssetDir_close(asset_dir);
   return true;
 }
 
@@ -277,6 +288,7 @@ AssetStreamBuf(AAsset *asset) :
 VirtualFileMountAndroidAsset::AssetStreamBuf::
 ~AssetStreamBuf() {
   AAsset_close(_asset);
+  delete[] eback();
 }
 
 /**
@@ -284,33 +296,50 @@ VirtualFileMountAndroidAsset::AssetStreamBuf::
  */
 streampos VirtualFileMountAndroidAsset::AssetStreamBuf::
 seekoff(streamoff off, ios_seekdir dir, ios_openmode which) {
-  size_t n = egptr() - gptr();
+  // The asset's own position corresponds to the end of the buffer, so we have
+  // to subtract whatever has not been read yet to get the current position.
+  streamoff avail = egptr() - gptr();
+  streamoff end_pos = AAsset_seek(_asset, 0, SEEK_CUR);
+  if (end_pos < 0) {
+    return -1;
+  }
+  streamoff cur_pos = end_pos - avail;
+  streamoff new_pos;
 
-  int whence;
   switch (dir) {
   case std::ios_base::beg:
-    whence = SEEK_SET;
+    new_pos = off;
     break;
   case std::ios_base::cur:
-    if (off == 0) {
-      // Just requesting the current position, no need to void the buffer.
-      return AAsset_seek(_asset, 0, SEEK_CUR) - n;
-
-    } else if (gptr() + off >= eback() && gptr() + off < egptr()) {
-      // We can seek around within the buffer.
-      gbump(off);
-      return AAsset_seek(_asset, 0, SEEK_CUR) - n + off;
-    }
-    whence = SEEK_CUR;
+    new_pos = cur_pos + off;
     break;
   case std::ios_base::end:
-    whence = SEEK_END;
+    new_pos = (streamoff)AAsset_getLength(_asset) + off;
     break;
   default:
-    return pos_type(-1);
+    return -1;
   }
-  gbump(n);
-  return AAsset_seek(_asset, off, whence);
+
+  if (new_pos < 0) {
+    // Can't seek before beginning of file.
+    return -1;
+  }
+
+  if (new_pos >= cur_pos && new_pos <= end_pos) {
+    // We are only asking for the current position, or seeking forward within
+    // the buffer, so there is no need to void the buffer.  We can't do this for
+    // backward seeks, because underflow() may not have filled the beginning of
+    // the buffer.
+    gbump((int)(new_pos - cur_pos));
+    return new_pos;
+  }
+
+  if (AAsset_seek(_asset, new_pos, SEEK_SET) < 0) {
+    // The position is unchanged, so the buffer is still valid.
+    return -1;
+  }
+  gbump((int)avail);
+  return new_pos;
 }
 
 /**
@@ -324,9 +353,7 @@ seekoff(streamoff off, ios_seekdir dir, ios_openmode which) {
  */
 streampos VirtualFileMountAndroidAsset::AssetStreamBuf::
 seekpos(streampos pos, ios_openmode which) {
-  size_t n = egptr() - gptr();
-  gbump(n);
-  return AAsset_seek(_asset, pos, SEEK_SET);
+  return seekoff(pos, std::ios_base::beg, which);
 }
 
 /**
@@ -346,7 +373,7 @@ underflow() {
 
     if (read_count != buffer_size) {
       // Oops, we didn't read what we thought we would.
-      if (read_count == 0) {
+      if (read_count <= 0) {
         gbump(buffer_size);
         return EOF;
       }

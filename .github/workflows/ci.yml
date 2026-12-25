@@ -202,7 +202,7 @@ jobs:
 
     - name: ccache (non-Windows)
       if: runner.os != 'Windows'
-      uses: actions/cache@v5
+      uses: actions/cache@v6
       with:
         path: ccache
         key: ci-cmake-ccache-${{ matrix.profile }}
@@ -506,6 +506,34 @@ jobs:
         echo "load-display p3headlessgl" >> built/etc/ci.prc
         echo "load-display p3headlessgl" >> built_dbl/etc/ci.prc
 
+    - name: Set up Python 3.15
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.15'
+    - name: Build Python 3.15
+      shell: bash
+      run: |
+        python makepanda/makepanda.py --git-commit=${{github.sha}} --outputdir=built --everything --no-eigen --python-incdir="$pythonLocation/include" --python-libdir="$pythonLocation/lib" --verbose --threads=4 --windows-sdk=10 --msvc-version=14.3
+    - name: Test Python 3.15
+      shell: bash
+      run: |
+        python -m pip install -r requirements-test.txt
+        PYTHONPATH=built LD_LIBRARY_PATH=built/lib:$pythonLocation/lib DYLD_LIBRARY_PATH=built/lib python -m pytest
+
+    - name: Set up Python 3.14
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.14'
+    - name: Build Python 3.14
+      shell: bash
+      run: |
+        python makepanda/makepanda.py --git-commit=${{github.sha}} --outputdir=built --everything --no-eigen --python-incdir="$pythonLocation/include" --python-libdir="$pythonLocation/lib" --verbose --threads=4 --windows-sdk=10 --msvc-version=14.3
+    - name: Test Python 3.14
+      shell: bash
+      run: |
+        python -m pip install -r requirements-test.txt
+        PYTHONPATH=built LD_LIBRARY_PATH=built/lib:$pythonLocation/lib DYLD_LIBRARY_PATH=built/lib python -m pytest
+
     - name: Set up Python 3.13
       uses: actions/setup-python@v7
       with:
@@ -610,14 +638,14 @@ jobs:
         sudo apt-get install build-essential ninja-build bison flex nodejs python3-pip
 
     - name: Setup emsdk
-      uses: mymindstorm/setup-emsdk@v14
+      uses: mymindstorm/setup-emsdk@v16
       with:
         version: 4.0.2
         actions-cache-folder: 'emsdk-cache'
 
     - name: Restore Python build cache
       id: cache-emscripten-python-restore
-      uses: actions/cache/restore@v5
+      uses: actions/cache/restore@v6
       with:
         path: ~/python
         key: cache-emscripten-python-3.12.8
@@ -637,7 +665,7 @@ jobs:
     - name: Save Python build cache
       id: cache-emscripten-python-save
       if: steps.cache-emscripten-python-restore.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@v6
       with:
         path: ~/python
         key: ${{ steps.cache-emscripten-python-restore.outputs.cache-primary-key }}
@@ -737,7 +765,7 @@ jobs:
 
     - name: Restore Python build cache
       id: cache-android-python-restore
-      uses: actions/cache/restore@v5
+      uses: actions/cache/restore@v6
       with:
         path: ~/python-prefix
         key: cache-android-python-3.13.9-${{ matrix.android-abi }}-ndk${{ matrix.ndk-version }}
@@ -756,14 +784,14 @@ jobs:
     - name: Save Python build cache
       id: cache-android-python-save
       if: steps.cache-android-python-restore.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@v6
       with:
         path: ~/python-prefix
         key: ${{ steps.cache-android-python-restore.outputs.cache-primary-key }}
 
     - name: Restore thirdparty build cache
       id: cache-android-thirdparty-restore
-      uses: actions/cache/restore@v5
+      uses: actions/cache/restore@v6
       with:
         path: ./thirdparty
         key: cache-android-thirdparty-b6c433a7c6b3c91369401194314bf026995a48e4-${{ matrix.android-abi }}-ndk${{ matrix.ndk-version }}
@@ -795,7 +823,7 @@ jobs:
     - name: Save thirdparty build cache
       id: cache-android-thirdparty-save
       if: steps.cache-android-thirdparty-restore.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@v6
       with:
         path: ./thirdparty
         key: ${{ steps.cache-android-thirdparty-restore.outputs.cache-primary-key }}
