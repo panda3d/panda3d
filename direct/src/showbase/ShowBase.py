@@ -711,7 +711,7 @@ class ShowBase(DirectObject.DirectObject):
             allowAccessibilityShortcutKeys(True)
             self.__disabledStickyKeys = False
 
-        if hasattr(self, '__directObject'):
+        if hasattr(self, '_ShowBase__directObject'):
             self.__directObject.ignoreAll()
         self.ignoreAll()
         self.shutdown()

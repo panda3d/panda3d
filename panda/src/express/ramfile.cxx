@@ -23,8 +23,13 @@
  */
 std::string Ramfile::
 read(size_t length) {
+  if (_pos >= _data.length()) {
+    return std::string();
+  }
+
   size_t orig_pos = _pos;
-  _pos = std::min(_pos + length, _data.length());
+  length = std::min(length, _data.length() - orig_pos);
+  _pos += length;
   return _data.substr(orig_pos, length);
 }
 
@@ -38,6 +43,10 @@ read(size_t length) {
  */
 std::string Ramfile::
 readline() {
+  if (_pos >= _data.length()) {
+    return std::string();
+  }
+
   size_t start = _pos;
   while (_pos < _data.length() && _data[_pos] != '\n') {
     ++_pos;

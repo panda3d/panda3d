@@ -18,7 +18,9 @@
 
 /**
  * Injects an alpha test before all return statements of fragment entry points.
- * The alpha test is always performed on the output with location 0.
+ * The alpha test is performed on the output variable with location 0.  If
+ * there is no such output, or it has no alpha channel, the alpha value is
+ * implicitly 1.
  */
 class EXPCL_PANDA_SHADERPIPELINE SpirVInjectAlphaTestPass final : public SpirVTransformPass {
 public:
@@ -37,25 +39,18 @@ public:
   SpirVInjectAlphaTestPass(Mode mode, int ref_location = -1, bool spec_constant = false) :
     _mode(mode), _ref_location(ref_location), _spec_constant(spec_constant) {}
 
-  virtual bool transform_entry_point(spv::ExecutionModel model, uint32_t id, const char *name, pvector<uint32_t> &vars);
-  virtual bool begin_function(Instruction op);
-  virtual bool transform_function_op(Instruction op);
-  virtual void end_function(uint32_t function_id);
-  virtual void postprocess();
+  virtual void run(SpirVModule &module) override;
+  virtual std::string_view get_name() const override { return "SpirVInjectAlphaTestPass"; }
 
 public:
   const Mode _mode;
   const int _ref_location;
   const bool _spec_constant;
 
-  uint32_t _alpha_ref_var_id = 0;
-  uint32_t _compare_op_offset = 0;
+  Id _alpha_ref_var_id;
 
-private:
-  uint32_t _var_id = 0;
-
-  // For each entry point we access, the output variable to test.
-  pmap<uint32_t, uint32_t> _entry_points;
+  // The result ids of the injected comparison ops, one per return statement.
+  pvector<Id> _compare_op_ids;
 };
 
 #endif

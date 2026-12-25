@@ -345,6 +345,8 @@ bind(CLP(GraphicsStateGuardian) *glgsg) {
       if (!compile_variant(0)) {
         return false;
       }
+      // The freshly linked program's uniforms have never been specified.
+      _force_respecify |= _uniform_data_deps;
     }
     GLuint program = _linked_programs[0]._program;
     if (program != 0 && !_shader->get_error_flag()) {
@@ -800,7 +802,7 @@ r_collect_uniforms(LinkedProgram &linked_program, const Shader::Parameter &param
 
     // We can always explicitly assign SSBO bindings at compilation so we don't
     // have to worry about variants having different binding assignments.
-    if ((_storage_block_bindings & (1 << binding)) == 0) {
+    if ((_storage_block_bindings & ((uint64_t)1 << binding)) == 0) {
       if (GLCAT.is_debug()) {
         GLCAT.debug()
           << "Storage block " << name << " with type " << *type
@@ -813,7 +815,7 @@ r_collect_uniforms(LinkedProgram &linked_program, const Shader::Parameter &param
       block._binding_index = binding;
       block._writable = (sbuffer->get_access() & ShaderType::Access::WRITE_ONLY) != ShaderType::Access::NONE;
       _storage_blocks.push_back(std::move(block));
-      _storage_block_bindings |= (1 << binding);
+      _storage_block_bindings |= ((uint64_t)1 << binding);
     }
     return;
   }
@@ -1947,12 +1949,9 @@ set_state_and_transform(const RenderState *target_rs,
       }
     }
 
-    // Skip the bind if the current variant can still render the new object.
-    // Presumably binding a new shader is more expensive than the extra
-    // overhead from the instancing additions to the shader.
-    if (_bound_variant != variant &&
-        (_bound_variant & ~VB_instancing) != variant) {
-
+    // Note that we can't keep an instancing variant bound to render an object
+    // without instances, since nothing would supply the instance matrix.
+    if (_bound_variant != variant) {
       auto it = _linked_programs.find({variant});
       if (it != _linked_programs.end()) {
         GLuint program = it->_program;
@@ -1975,10 +1974,8 @@ set_state_and_transform(const RenderState *target_rs,
           return false;
         }
       }
-    }
 
-    if (_bound_variant != variant) {
-      // If we bound a different program, we must respecify all uniforms.
+      // Since we bound a different program, we must respecify all uniforms.
       _bound_variant = variant;
       _force_respecify |= _uniform_data_deps | Shader::D_alpha_test;
     }
@@ -2073,7 +2070,11 @@ set_state_and_transform(const RenderState *target_rs,
     target_rs->get_attrib_def(_color_attrib);
   }
 
-  if (_shader_attrib != _glgsg->_target_shader) {
+  // We only compare the pointer, so we don't need to lock the weak pointer,
+  // but we do need to make sure that it wasn't a recycled pointer from a
+  // deleted attribute.
+  if (_shader_attrib.get_orig() != _glgsg->_target_shader.p() ||
+      _shader_attrib.was_deleted()) {
     altered |= Shader::D_shader_inputs;
     _shader_attrib = _glgsg->_target_shader;
   }
@@ -2096,8 +2097,9 @@ set_state_and_transform(const RenderState *target_rs,
   }
 
   // Textures may have altered from last frame, we always have to respecify
-  // those from one frame to the next.
-  if (altered & (Shader::D_texture | Shader::D_frame)) {
+  // those from one frame to the next.  The same goes for when the shader
+  // inputs have changed, since textures and images may be bound as inputs.
+  if (altered & (Shader::D_texture | Shader::D_frame | Shader::D_shader_inputs)) {
     update_shader_texture_bindings();
   }
 
@@ -2190,6 +2192,13 @@ disable_shader_vertex_arrays() {
     }
   }
 
+  // The injected instance matrix isn't listed in _vertex_attribs.
+  if (_instance_mat_index >= 0) {
+    for (int i = 0; i < 3; ++i) {
+      _glgsg->disable_vertex_attrib_array(_instance_mat_index + i);
+    }
+  }
+
   _glgsg->report_my_gl_errors();
 }
 
@@ -2270,7 +2279,8 @@ update_shader_vertex_arrays(ShaderContext *prev, bool force) {
     Geom::NumericType numeric_type;
     int start, stride, num_values;
 
-    GLint max_p = 0;
+    // The attribute arrays enabled for this shader.
+    BitMask32 used_attribs;
 
     for (const VertexAttrib &attrib : _vertex_attribs) {
       if ((_bound_variant & attrib._variant_mask) != attrib._variant_mask) {
@@ -2292,7 +2302,6 @@ update_shader_vertex_arrays(ShaderContext *prev, bool force) {
       }
 
       GLint p = attrib._location;
-      max_p = max(max_p, p + attrib._num_locations);
 
       // Don't apply vertex colors if they are disabled with a ColorAttrib.
       int num_elements, element_stride, divisor;
@@ -2311,6 +2320,7 @@ update_shader_vertex_arrays(ShaderContext *prev, bool force) {
         GLenum type = _glgsg->get_numeric_type(numeric_type);
         for (int i = 0; i < num_elements; ++i) {
           _glgsg->enable_vertex_attrib_array(p);
+          used_attribs.set_bit(p);
 
           if (numeric_type == GeomEnums::NT_packed_dabc) {
             // GL_BGRA is a special accepted value available since OpenGL 3.2.
@@ -2375,11 +2385,15 @@ update_shader_vertex_arrays(ShaderContext *prev, bool force) {
 
     if ((_bound_variant & VB_instancing) != 0 && _instance_mat_index >= 0) {
       if (_glgsg->_instance_buffer == 0) {
-        static const GLfloat ident_data[] = {0, 0, 0, 1};
+        static const GLfloat ident_data[3][4] = {
+          {1, 0, 0, 0},
+          {0, 1, 0, 0},
+          {0, 0, 1, 0},
+        };
         for (int i = 0; i < 3; ++i) {
           GLint p = _instance_mat_index + i;
           _glgsg->disable_vertex_attrib_array(p);
-          _glgsg->_glVertexAttrib4fv(p, ident_data);
+          _glgsg->_glVertexAttrib4fv(p, ident_data[i]);
         }
       } else {
         _glgsg->_glBindBuffer(GL_ARRAY_BUFFER, _glgsg->_instance_buffer);
@@ -2388,17 +2402,19 @@ update_shader_vertex_arrays(ShaderContext *prev, bool force) {
         for (int i = 0; i < 3; ++i) {
           GLint p = _instance_mat_index + i;
           _glgsg->enable_vertex_attrib_array(p);
+          used_attribs.set_bit(p);
           _glgsg->set_vertex_attrib_divisor(p, 1);
           _glgsg->_glVertexAttribPointer(p, 4, GL_FLOAT, GL_FALSE, 48, (void *)((uintptr_t)i * 16u));
         }
       }
-      max_p = std::max(max_p, _instance_mat_index + 3);
     }
 
-    // Disable attribute arrays we don't use.
-    GLint highest_p = _glgsg->_enabled_vertex_attrib_arrays.get_highest_on_bit() + 1;
-    for (GLint p = max_p; p < highest_p; ++p) {
-      _glgsg->disable_vertex_attrib_array(p);
+    // Disable all attribute arrays we don't use.
+    BitMask32 unused_attribs = _glgsg->_enabled_vertex_attrib_arrays & ~used_attribs;
+    for (int p = 0; p < 32; ++p) {
+      if (unused_attribs.get_bit(p)) {
+        _glgsg->disable_vertex_attrib_array(p);
+      }
     }
   }
 
@@ -3060,15 +3076,18 @@ compile_spirv_to_spirv(const ShaderModuleSpirV *module, size_t mi,
 
   if (!id_to_location.empty()) {
     transformer.assign_locations(id_to_location);
+  }
 
-    if (_glgsg->_gl_vendor == "NVIDIA Corporation") {
-      // Sigh... NVIDIA driver gives an error if the SPIR-V ID doesn't match
-      // for variables with overlapping locations if the OpName is stripped.
-      // We'll have to just insert OpNames for every parameter.
-      // https://forums.developer.nvidia.com/t/gl-arb-gl-spirv-bug-duplicate-location-link-error-if-opname-is-stripped-from-spir-v-shader/128491
-      // Bug was found with 446.14 drivers on Windows 10 64-bit.
-      transformer.assign_procedural_names("p", id_to_location);
-    }
+  if (_glgsg->_gl_vendor == "NVIDIA Corporation") {
+    // Sigh... the NVIDIA driver matches uniforms, interface variables, blocks
+    // and block members between stages by name rather than by location,
+    // making up a name like "__defaultname_24" from the SPIR-V id if the
+    // OpName was stripped, resulting in spurious conflicts and link errors.
+    // We'll have to just insert matching OpNames based on the locations.
+    // https://forums.developer.nvidia.com/t/gl-arb-gl-spirv-bug-duplicate-location-link-error-if-opname-is-stripped-from-spir-v-shader/128491
+    // Bug was found with 446.14 drivers on Windows 10 64-bit, and still
+    // present in 591.86.
+    transformer.assign_procedural_names(id_to_location, (unsigned int)mi);
   }
   if (!binding_ids.empty()) {
     // OpenGL has no concept of descriptor sets, so the set index is always 0.
@@ -3089,7 +3108,7 @@ compile_spirv_to_spirv(const ShaderModuleSpirV *module, size_t mi,
       block._binding_index = _debug_buffer_binding;
       block._writable = true;
       _storage_blocks.push_back(std::move(block));
-      _storage_block_bindings |= (1 << (uint64_t)_debug_buffer_binding);
+      _storage_block_bindings |= ((uint64_t)1 << _debug_buffer_binding);
     }
   }
 #endif
@@ -3190,7 +3209,7 @@ compile_spirv_to_glsl(const ShaderModuleSpirV *module, size_t mi,
   ShaderModuleSpirV::InstructionStream stream;
 
   // Do we need to emulate certain caps, like texture queries?
-  pmap<SpirVTransformPass::AccessChain, uint32_t> size_var_ids;
+  pmap<SpirVTransformPass::AccessChain, SpirVId> size_var_ids;
   uint64_t used_caps = module->get_used_capabilities();
   uint64_t supported_caps = _glgsg->get_supported_shader_capabilities();
   uint64_t emulate_caps = module->_emulatable_caps & ~supported_caps;
@@ -3235,7 +3254,7 @@ compile_spirv_to_glsl(const ShaderModuleSpirV *module, size_t mi,
         block._binding_index = _debug_buffer_binding;
         block._writable = true;
         _storage_blocks.push_back(std::move(block));
-        _storage_block_bindings |= (1 << _debug_buffer_binding);
+        _storage_block_bindings |= ((uint64_t)1 << _debug_buffer_binding);
       }
     }
 #endif
@@ -3387,8 +3406,16 @@ compile_spirv_to_glsl(const ShaderModuleSpirV *module, size_t mi,
   }
 
   bool explicit_uniform_locations = true;
-  if ((!options.es && options.version < 430) ||
-      (options.es && options.version < 310)) {
+  if (!size_var_ids.empty()) {
+    // The emulated size variables are queried by name (see reflect_uniform),
+    // so all locations must be remapped.  To be on the safe side, we don't
+    // set explicit locations in this case (but in practice, a driver that
+    // supports explicit locations will support the real size instructions)
+    _remap_locations = true;
+    explicit_uniform_locations = false;
+  }
+  else if ((!options.es && options.version < 430) ||
+           (options.es && options.version < 310)) {
     // Older versions of OpenGL (ES) do not support explicit uniform
     // locations, and we need to query the locations later.
     explicit_uniform_locations = false;
@@ -3456,6 +3483,36 @@ compile_spirv_to_glsl(const ShaderModuleSpirV *module, size_t mi,
     }
   }
 
+  // Interface blocks passed between shader stages must also have matching
+  // block names and member names in both stages, so assign those based on
+  // the location as well.
+  auto rename_block = [&compiler, &buf](const spirv_cross::Resource &res, unsigned int index) {
+    if (!compiler.has_decoration(res.base_type_id, spv::DecorationBlock)) {
+      return;
+    }
+    uint32_t loc = compiler.get_decoration(res.id, spv::DecorationLocation);
+    sprintf(buf, "b%u_%u", index, loc);
+    compiler.set_name(res.base_type_id, buf);
+
+    const spirv_cross::SPIRType &block_type = compiler.get_type(res.base_type_id);
+    for (uint32_t i = 0; i < (uint32_t)block_type.member_types.size(); ++i) {
+      sprintf(buf, "m%u", i);
+      compiler.set_member_name(res.base_type_id, i, buf);
+    }
+  };
+  spirv_cross::ShaderResources resources =
+    compiler.get_shader_resources(compiler.get_active_interface_variables());
+  if (model != spv::ExecutionModelVertex) {
+    for (const spirv_cross::Resource &res : resources.stage_inputs) {
+      rename_block(res, (unsigned int)mi);
+    }
+  }
+  if (model != spv::ExecutionModelFragment) {
+    for (const spirv_cross::Resource &res : resources.stage_outputs) {
+      rename_block(res, (unsigned int)mi + 1u);
+    }
+  }
+
   // Assign names to emulated texture/image size variables.
   for (auto &item : size_var_ids) {
     const SpirVTransformPass::AccessChain &chain = item.first;
@@ -3467,7 +3524,7 @@ compile_spirv_to_glsl(const ShaderModuleSpirV *module, size_t mi,
         size += sprintf(buf + size, "_%d", chain[i]);
       }
       strcpy(buf + size, "_s");
-      compiler.set_name(item.second, buf);
+      compiler.set_name((uint32_t)item.second, buf);
     }
   }
 
@@ -3638,8 +3695,6 @@ compile_and_link(int variant) {
 #ifndef __EMSCRIPTEN__
   bool retrieve_binary = false;
   if (_glgsg->_supports_get_program_binary) {
-    retrieve_binary = _shader->get_cache_compiled_shader();
-
 #ifndef NDEBUG
     if (gl_dump_compiled_shaders) {
       retrieve_binary = true;

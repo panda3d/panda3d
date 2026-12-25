@@ -77,7 +77,7 @@ def test_glsl_flat_decoration():
     glsl = reg.get_compiler_for_language(core.Shader.SL_GLSL)
 
     # Must fail
-    code = core.StringStream(b"""#version 330
+    code = b"""#version 330
 
     in uint myinput;
     out vec4 color;
@@ -85,12 +85,12 @@ def test_glsl_flat_decoration():
     void main() {
       color = vec4(float(myinput));
     }
-    """)
+    """
     module = glsl.compile_now(core.Shader.Stage.FRAGMENT, code, "test1.glsl")
     assert module is None
 
     # Must succeed
-    code = core.StringStream(b"""#version 330
+    code = b"""#version 330
 
     flat in uint myinput;
     out vec4 color;
@@ -98,7 +98,7 @@ def test_glsl_flat_decoration():
     void main() {
       color = vec4(float(myinput));
     }
-    """)
+    """
     module = glsl.compile_now(core.Shader.Stage.FRAGMENT, code, "test2.glsl")
     assert module is not None
     assert check_flat_decoration(module)
@@ -139,18 +139,17 @@ def test_glsl_entry_point():
     """
 
     # Must fail, no main() defined
-    module = glsl.compile_now(core.Shader.Stage.FRAGMENT, core.StringStream(code), "test.glsl")
+    module = glsl.compile_now(core.Shader.Stage.FRAGMENT, code, "test.glsl")
     assert module is None
 
     # Must succeed after we specify proper entry point name
-    options = core.CompilerOptions()
-    options.entry_point = "custom_main"
-    module = glsl.compile_now(core.Shader.Stage.FRAGMENT, core.StringStream(code), "test.glsl", options)
+    module = glsl.compile_now(core.Shader.Stage.FRAGMENT, code, "test.glsl",
+                              "custom_main")
     assert module is not None
 
 
 def test_glsl_debug_print(env):
-    if env.name == "gl-legacy":
+    if env.name in ("gl-legacy", "dx9-cross"):
         pytest.skip("debug features not supported in legacy mode")
 
     code = """
@@ -178,7 +177,7 @@ def test_glsl_debug_print(env):
 
 
 def test_glsl_debug_assert(env):
-    if env.name in ("gl-legacy", "gl-cross-110", "gl-cross-120", "gl-cross-130", "gl-cross-140"):
+    if env.name in ("gl-legacy", "gl-cross-110", "gl-cross-120", "gl-cross-130", "gl-cross-140", "dx9-cross"):
         pytest.skip("debug features not supported in legacy GLSL")
 
     # The assert() defined in <panda3d/debug> conflicts with the one defined
@@ -191,10 +190,14 @@ def test_glsl_debug_assert(env):
     options = core.CompilerOptions()
     options.debug = True
 
-    env.run_glsl("_p3d_assert(true);", preamble, options=options)
+    page = core.load_prc_file_data("", "assert-abort false")
+    try:
+        env.run_glsl("_p3d_assert(true);", preamble, options=options)
 
-    with pytest.raises(AssertionError):
-        env.run_glsl("_p3d_assert(1 == 2);", preamble, options=options)
+        with pytest.raises(AssertionError):
+            env.run_glsl("_p3d_assert(1 == 2);", preamble, options=options)
+    finally:
+        core.unload_prc_file(page)
 
     # In non-debug mode, assertion does not fire
     options = core.CompilerOptions()
@@ -203,7 +206,7 @@ def test_glsl_debug_assert(env):
 
 
 def test_glsl_debug_assert_included(env, vfs, ramdir):
-    if env.name in ("gl-legacy", "gl-cross-110", "gl-cross-120", "gl-cross-130", "gl-cross-140"):
+    if env.name in ("gl-legacy", "gl-cross-110", "gl-cross-120", "gl-cross-130", "gl-cross-140", "dx9-cross"):
         pytest.skip("debug features not supported in legacy GLSL")
 
     inc_file = ramdir / "included.glsl"
@@ -220,8 +223,100 @@ def test_glsl_debug_assert_included(env, vfs, ramdir):
     options.debug = True
     options.include_path = core.DSearchPath(ramdir)
 
-    with pytest.raises(AssertionError):
-        env.run_glsl("triggerAssert();", preamble, options=options)
+    page = core.load_prc_file_data("", "assert-abort false")
+    try:
+        with pytest.raises(AssertionError):
+            env.run_glsl("triggerAssert();", preamble, options=options)
+    finally:
+        core.unload_prc_file(page)
+
+
+def test_glsl_stage_vertex(env):
+    preamble = """
+    uniform vec4 vec_param;
+    uniform sampler2D tex;
+    """
+    code = """
+    assert(p3d_Vertex.z == 0.0);
+    assert(p3d_Vertex.w == 1.0);
+    assert(vec_param == vec4(1, 2, 3, 4));
+    assert(textureLod(tex, vec2(0, 0), 0).r == 0.5);
+    """
+    tex = core.Texture("tex")
+    tex.setup_2d_texture(1, 1, core.Texture.T_float, core.Texture.F_r32)
+    tex.set_clear_color((0.5, 0, 0, 0))
+    env.run_glsl_stage('vertex', code, preamble, {'vec_param': (1, 2, 3, 4), 'tex': tex})
+
+
+def test_glsl_stage_geometry(env):
+    code = """
+    assert(gl_in.length() == 3);
+    assert(gl_PrimitiveIDIn == 0);
+    assert(gl_in[0].gl_Position == vec4(-1, -1, 0, 1));
+    assert(gl_in[1].gl_Position == vec4(3, -1, 0, 1));
+    assert(gl_in[2].gl_Position == vec4(-1, 3, 0, 1));
+    """
+    env.run_glsl_stage('geometry', code)
+
+
+def test_glsl_stage_geometry_inputs(env):
+    preamble = """
+    uniform vec4 vec_param;
+    uniform int int_param;
+    uniform sampler2D tex;
+    """
+    code = """
+    assert(vec_param == vec4(1, 2, 3, 4));
+    assert(int_param == 42);
+    assert(textureLod(tex, vec2(0, 0), 0).r == 0.5);
+    """
+    tex = core.Texture("tex")
+    tex.setup_2d_texture(1, 1, core.Texture.T_float, core.Texture.F_r32)
+    tex.set_clear_color((0.5, 0, 0, 0))
+    env.run_glsl_stage('geometry', code, preamble,
+                       {'vec_param': (1, 2, 3, 4), 'int_param': 42, 'tex': tex})
+
+
+def test_glsl_stage_tess_control(env):
+    code = """
+    assert(gl_PatchVerticesIn == 3);
+    assert(gl_InvocationID >= 0);
+    assert(gl_InvocationID < 3);
+    assert(gl_in[0].gl_Position == vec4(-1, -1, 0, 1));
+    assert(gl_in[1].gl_Position == vec4(3, -1, 0, 1));
+    assert(gl_in[2].gl_Position == vec4(-1, 3, 0, 1));
+    """
+    env.run_glsl_stage('tess_control', code)
+
+
+def test_glsl_stage_tess_evaluation(env):
+    code = """
+    assert(gl_TessCoord.x + gl_TessCoord.y + gl_TessCoord.z == 1.0);
+    assert(gl_TessLevelOuter[0] == 1.0);
+    assert(gl_TessLevelOuter[1] == 1.0);
+    assert(gl_TessLevelOuter[2] == 1.0);
+    assert(gl_TessLevelInner[0] == 1.0);
+    assert(gl_in[0].gl_Position == vec4(-1, -1, 0, 1));
+    assert(gl_in[1].gl_Position == vec4(3, -1, 0, 1));
+    assert(gl_in[2].gl_Position == vec4(-1, 3, 0, 1));
+    """
+    env.run_glsl_stage('tess_evaluation', code)
+
+
+def test_glsl_stage_tess_evaluation_inputs(env):
+    preamble = """
+    uniform vec4 vec_param;
+    uniform sampler2D tex;
+    """
+    code = """
+    assert(vec_param == vec4(5, 6, 7, 8));
+    assert(textureLod(tex, vec2(0, 0), 0).r == 0.25);
+    """
+    tex = core.Texture("tex")
+    tex.setup_2d_texture(1, 1, core.Texture.T_float, core.Texture.F_r32)
+    tex.set_clear_color((0.25, 0, 0, 0))
+    env.run_glsl_stage('tess_evaluation', code, preamble,
+                       {'vec_param': (5, 6, 7, 8), 'tex': tex})
 
 
 def test_glsl_sampler(env):

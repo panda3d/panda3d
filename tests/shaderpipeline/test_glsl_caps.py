@@ -7,8 +7,7 @@ Stage = core.Shader.Stage
 def compile_and_get_caps(stage, code):
     registry = core.ShaderCompilerRegistry.get_global_ptr()
     compiler = registry.get_compiler_for_language(Shader.SL_GLSL)
-    stream = core.StringStream(code.encode('ascii'))
-    module = compiler.compile_now(stage, stream, 'test-shader')
+    module = compiler.compile_now(stage, code, 'test-shader')
     assert module
     assert module.stage == stage
 
@@ -331,7 +330,7 @@ def test_glsl_caps_vertex_id():
     void main() {
         gl_Position = vec4(float(gl_VertexID), 0.0, 0.0, 1.0);
     }
-    """) == Shader.C_vertex_id
+    """) == Shader.C_unified_model
 
 
 def test_glsl_caps_draw_buffers():

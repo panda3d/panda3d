@@ -1,4 +1,5 @@
 import os
+import platform
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -39,6 +40,15 @@ def tk_toplevel():
 
     if sys.platform == 'darwin' and not core.ConfigVariableBool('want-tk', False):
         pytest.skip('"want-tk" must be true to use tkinter with Panda3D on macOS')
+
+    if sys.platform == 'linux' and platform.machine() == 'aarch64':
+        import ctypes
+        if hasattr(ctypes.CDLL(None), '__asan_init'):
+            # libasan's vfork interceptor lacks a BTI landing pad, so the
+            # child created by Tk's "exec" dies with SIGILL and the parent
+            # hangs in vfork forever.
+            pytest.skip('Tk hangs under ASan on aarch64 (vfork interceptor bug)')
+
     try:
         root = tk.Toplevel()
     except tk.TclError as e:
@@ -106,7 +116,7 @@ class CxxTestItem(pytest.Item):
     def runtest(self):
         # A quoted test spec is matched verbatim, so that names containing
         # characters that are special in specs (commas, brackets) work.
-        spec = '"' + self.name.replace("\\", "\\\\").replace('"', '\\"') + '"'
+        spec = '"' + self.name.replace("\\", "\\\\").replace('"', '\\"').replace(",", "\\,") + '"'
         proc = _run_cxx_tests([spec])
 
         if proc.returncode == 4:

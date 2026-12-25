@@ -102,7 +102,7 @@ class PyDatagramIterator(DatagramIterator):
                 for i in range(len):
                     retVal.append(self.getUint32())
             elif subatomicType == STUint32uint8array:
-                len = self.getUint16() / 5
+                len = self.getUint16() // 5
                 retVal = []
                 for i in range(len):
                     a = self.getUint32()
@@ -146,7 +146,7 @@ class PyDatagramIterator(DatagramIterator):
                 for i in range(len):
                     retVal.append(self.getUint32()/float(divisor))
             elif subatomicType == STUint32uint8array:
-                len = self.getUint16() / 5
+                len = self.getUint16() // 5
                 retVal = []
                 for i in range(len):
                     a = self.getUint32()

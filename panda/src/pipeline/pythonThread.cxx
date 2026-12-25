@@ -91,7 +91,7 @@ join() {
  */
 PyObject *PythonThread::
 get_args() const {
-  return _args;
+  return Py_NewRef(_args);
 }
 
 /**

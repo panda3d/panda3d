@@ -21,13 +21,13 @@
  */
 class EXPCL_PANDA_SHADERPIPELINE SpirVConvertBoolToIntPass final : public SpirVTransformPass {
 public:
-  virtual bool transform_definition_op(Instruction op);
-  virtual bool transform_function_op(Instruction op);
+  virtual void run(SpirVModule &module) override;
+  virtual std::string_view get_name() const override { return "SpirVConvertBoolToIntPass"; }
 
-  void r_convert_to_bool(uint32_t to_type_id, uint32_t to_id, uint32_t from_id);
+  void r_convert_to_bool(SpirVBuilder &builder, Id to_type_id, Id to_id, Id from_id);
 
 private:
-  pset<uint32_t> _pointer_ids;
+  pset<Id> _pointer_ids;
 };
 
 #endif

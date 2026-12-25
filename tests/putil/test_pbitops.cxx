@@ -39,13 +39,15 @@ namespace {
 
   template<class T>
   int ref_highest_on_bit(T x) {
-    int result = -1;
-    for (unsigned int i = 0; i < sizeof(T) * 8; ++i) {
+    // Scans downward with an early return rather than remembering the last
+    // matching index in an upward scan: GCC 16.1 on aarch64 miscompiles the
+    // latter at -O3 by vectorizing it as a conditional last-index reduction.
+    for (int i = (int)(sizeof(T) * 8) - 1; i >= 0; --i) {
       if ((x >> i) & T(1)) {
-        result = (int)i;
+        return i;
       }
     }
-    return result;
+    return -1;
   }
 
   // Every bit at or below the highest set bit becomes 1.
@@ -123,12 +125,19 @@ TEMPLATE_TEST_CASE("pbitops routines agree with a naive reference", "[putil]",
 
 TEST_CASE("count_bits_in_word matches the num_bits_on table exhaustively", "[putil]") {
   // The 16-bit overload is a straight table lookup; walking all 65536 values
-  // validates the entire precomputed num_bits_on[] table in one shot.
+  // validates the entire precomputed num_bits_on[] table in one shot.  The
+  // assertions are guarded so that a passing run registers one assertion,
+  // not 131072.
   for (int i = 0; i <= 0xffff; ++i) {
     unsigned short x = (unsigned short)i;
-    REQUIRE(count_bits_in_word(x) == ref_count_bits(x));
-    REQUIRE((int)num_bits_on[i] == ref_count_bits(x));
+    if (count_bits_in_word(x) != ref_count_bits(x) ||
+        (int)num_bits_on[i] != ref_count_bits(x)) {
+      CAPTURE(i);
+      REQUIRE(count_bits_in_word(x) == ref_count_bits(x));
+      REQUIRE((int)num_bits_on[i] == ref_count_bits(x));
+    }
   }
+  SUCCEED("all 65536 table entries match");
 }
 
 TEST_CASE("get_lowest/highest_on_bit report -1 for an empty word", "[putil]") {

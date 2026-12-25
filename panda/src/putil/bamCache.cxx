@@ -76,11 +76,16 @@ BamCache() :
               "by the GSG.  This may be set in conjunction with "
               "model-cache-textures, or it may be independent."));
 
+  ConfigVariableBool model_cache_shaders
+    ("model-cache-shaders", true,
+     PRC_DESC("If this is set to true, compiled shader modules will be "
+              "cached in the model cache, as smo files."));
+
   ConfigVariableBool model_cache_compiled_shaders
-    ("model-cache-compiled-shaders", true,
+    ("model-cache-compiled-shaders", false,
      PRC_DESC("If this is set to true, compiled shaders will be cached "
-              "in the model cache, in their binary form as compiled by the "
-              "shader compiler."));
+              "in the model cache, in their binary form as downloaded "
+              "by the GSG.  This currently has no effect."));
 
   ConfigVariableInt model_cache_max_kbytes
     ("model-cache-max-kbytes", 10485760,
@@ -89,6 +94,7 @@ BamCache() :
   _cache_models = model_cache_models;
   _cache_textures = model_cache_textures;
   _cache_compressed_textures = model_cache_compressed_textures;
+  _cache_shaders = model_cache_shaders;
   _cache_compiled_shaders = model_cache_compiled_shaders;
 
   _flush_time = model_cache_flush;
@@ -183,6 +189,34 @@ lookup(const Filename &source_filename, std::string_view cache_extension) {
   cache_filename.set_extension(cache_extension);
 
   return find_and_read_record(source_pathname, cache_filename);
+}
+
+/**
+ * Looks up an object in the cache by an arbitrary cache key.
+ *
+ * If the object is cacheable, then regardless of whether the object is found
+ * in the cache or not, this returns a BamCacheRecord.  On the other hand, if
+ * the object cannot be cached, returns NULL.
+ *
+ * If record->has_data() returns true, then the object was found in the cache,
+ * and you may call record->extract_data() to get the object.  If
+ * record->has_data() returns false, then the object was not found in the cache
+ * or the cache was stale; and you should reload the source, and then call
+ * record->set_data() to record the resulting loaded object; and finally, you
+ * should call store() to write the cached record to disk.
+ */
+PT(BamCacheRecord) BamCache::
+lookup_hash(const HashVal &cache_key, std::string_view cache_extension) {
+  ReMutexHolder holder(_lock);
+  consider_flush_index();
+
+  ostringstream strm;
+  cache_key.output_hex(strm);
+
+  Filename cache_filename = strm.str();
+  cache_filename.set_extension(cache_extension);
+
+  return find_and_read_record(Filename("/hash", cache_filename), cache_filename);
 }
 
 /**
@@ -583,8 +617,8 @@ rebuild_index() {
   for (int ci = 0; ci < num_files; ++ci) {
     VirtualFile *file = contents->get_file(ci);
     Filename filename = file->get_filename();
-    if (filename.get_extension() == "bam" ||
-        filename.get_extension() == "txo") {
+    std::string ext = filename.get_extension();
+    if (ext == "bam" || ext == "txo" || ext == "sho" || ext == "smo") {
       Filename pathname(_root, filename);
 
       PT(BamCacheRecord) record = do_read_record(pathname, false);
@@ -1007,7 +1041,7 @@ clear() {
       Filename filename = file->get_filename();
       const std::string ext = filename.get_extension();
 
-      if (ext == "bam" || ext == "txo" || ext == "sho") {
+      if (ext == "bam" || ext == "txo" || ext == "sho" || ext == "smo") {
         Filename pathname(_root, filename);
         if (!vfs->delete_file(pathname)) {
           util_cat.debug()

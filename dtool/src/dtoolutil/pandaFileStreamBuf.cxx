@@ -296,6 +296,20 @@ seekoff(streamoff off, ios_seekdir dir, ios_openmode which) {
   // Sync the iostream buffer first.
   sync();
 
+  if (which == ios::in && dir != ios::end && (_open_mode & ios::binary)) {
+    // If we are only asking for the current position, or seeking forward to a
+    // position that is already in the buffer, we can keep the buffer.  We can't
+    // do this for backward seeks, because underflow() may not have filled the
+    // beginning of the buffer.
+    streamoff avail = egptr() - gptr();
+    streamoff cur_pos = (streamoff)_gpos - avail;
+    streamoff skip = (dir == ios::beg) ? off - cur_pos : off;
+    if (skip >= 0 && skip <= avail) {
+      gbump((int)skip);
+      return (streampos)(cur_pos + skip);
+    }
+  }
+
   if (which & ios::in) {
     // Determine the current file position.
     size_t n = egptr() - gptr();

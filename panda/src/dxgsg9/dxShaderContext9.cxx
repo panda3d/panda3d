@@ -177,8 +177,13 @@ compile_module(const ShaderModule *module, DWORD *&data) {
 
         param_names[item.second] = str.str();
       }
-      transformer.run(SpirVRemoveUnusedVariablesPass());
     }
+
+    // The query emulation and hoisting may have left variables without any
+    // remaining use.  In particular, an image variable that was only used for
+    // a size query must not survive to the HLSL emission, since SPIRV-Cross
+    // cannot express separate images in legacy HLSL.
+    transformer.run(SpirVRemoveUnusedVariablesPass());
 
     stream = transformer.get_result();
 #ifndef NDEBUG
@@ -186,6 +191,25 @@ compile_module(const ShaderModule *module, DWORD *&data) {
       return false;
     }
 #endif
+  }
+
+  // We have to strip this if not supported, else SPIRV-Cross chokes on it.
+  if (spv->_emulatable_caps & Shader::C_debug_output) {
+    uint32_t debug_printf_import = 0;
+    for (auto it = stream.begin(); it != stream.end();) {
+      ShaderModuleSpirV::Instruction op = *it;
+
+      if (op.opcode == spv::OpExtInstImport && strcmp((const char*)&op.args[1], "NonSemantic.DebugPrintf") == 0) {
+        debug_printf_import = op.args[0];
+        it = stream.erase(it);
+      }
+      else if (op.opcode == spv::OpExtInst && debug_printf_import == op.args[2]) {
+        it = stream.erase(it);
+      }
+      else {
+        ++it;
+      }
+    }
   }
 
   Compiler compiler(stream);

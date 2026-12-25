@@ -155,7 +155,7 @@ private:
 
   VkShaderModule _alpha_test_modules[RenderAttrib::M_always - RenderAttrib::M_never] = {};
   ShaderModuleSpirV::InstructionStream _alpha_test_code;
-  uint32_t _alpha_test_compare_op_offset = 0;
+  pvector<size_t> _alpha_test_compare_op_offsets;
 
   VkDescriptorSetLayout _tattr_descriptor_set_layout = VK_NULL_HANDLE;
   VkDescriptorSetLayout _sattr_descriptor_set_layout = VK_NULL_HANDLE;

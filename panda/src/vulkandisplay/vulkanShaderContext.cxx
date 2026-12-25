@@ -31,6 +31,19 @@ static PStatCollector _update_sattr_descriptor_set_pcollector("Draw:Update Descr
 TypeHandle VulkanShaderContext::_type_handle;
 
 /**
+ * Converts a list of parameter ids to the type expected by the SPIR-V passes.
+ */
+static pvector<SpirVId>
+to_spirv_ids(const pvector<uint32_t> &ids) {
+  pvector<SpirVId> result;
+  result.reserve(ids.size());
+  for (uint32_t id : ids) {
+    result.push_back(SpirVId(id));
+  }
+  return result;
+}
+
+/**
  * Constructs a shader context.  Follow this up with calls to fill in the
  * module array.
  */
@@ -175,7 +188,7 @@ create_modules(VulkanGraphicsStateGuardian *gsg) {
       continue;
     }
 
-    AccessChain chain(pi);
+    AccessChain chain(SpirVId((uint32_t)pi));
     pmap<AccessChain, Descriptor> descriptors;
     int num_resources = 0;
     const ShaderType *remaining_type = r_extract_resources(param, chain, descriptors, param._type, num_resources);
@@ -364,11 +377,11 @@ create_modules(VulkanGraphicsStateGuardian *gsg) {
         if (chain.size() > 0) {
           int index = spv_module->find_parameter(_shader->_parameters[chain._var_id]._name);
           if (index >= 0) {
-            chain._var_id = spv_module->get_parameter(index).id;
+            chain._var_id = SpirVId(spv_module->get_parameter(index).id);
             if (auto it = hoist_pass._hoisted_vars.find(chain);
                 it != hoist_pass._hoisted_vars.end()) {
               // Check if it hasn't been removed due to being unused.
-              if (transformer.get_db().has_definition(it->second)) {
+              if (transformer.get_module().get_definition_type(it->second) != SpirVModule::DT_none) {
                 tattr_set_ids[i] = it->second;
               }
             }
@@ -380,11 +393,11 @@ create_modules(VulkanGraphicsStateGuardian *gsg) {
         if (chain.size() > 0) {
           int index = spv_module->find_parameter(_shader->_parameters[chain._var_id]._name);
           if (index >= 0) {
-            chain._var_id = spv_module->get_parameter(index).id;
+            chain._var_id = SpirVId(spv_module->get_parameter(index).id);
             if (auto it = hoist_pass._hoisted_vars.find(chain);
                 it != hoist_pass._hoisted_vars.end()) {
               // Check if it hasn't been removed due to being unused.
-              if (transformer.get_db().has_definition(it->second)) {
+              if (transformer.get_module().get_definition_type(it->second) != SpirVModule::DT_none) {
                 lattr_set_ids[i] = it->second;
               }
             }
@@ -396,11 +409,11 @@ create_modules(VulkanGraphicsStateGuardian *gsg) {
         if (chain.size() > 0) {
           int index = spv_module->find_parameter(_shader->_parameters[chain._var_id]._name);
           if (index >= 0) {
-            chain._var_id = spv_module->get_parameter(index).id;
+            chain._var_id = SpirVId(spv_module->get_parameter(index).id);
             if (auto it = hoist_pass._hoisted_vars.find(chain);
                 it != hoist_pass._hoisted_vars.end()) {
               // Check if it hasn't been removed due to being unused.
-              if (transformer.get_db().has_definition(it->second)) {
+              if (transformer.get_module().get_definition_type(it->second) != SpirVModule::DT_none) {
                 sattr_set_ids[i] = it->second;
               }
             }
@@ -447,7 +460,7 @@ create_modules(VulkanGraphicsStateGuardian *gsg) {
       if (!model_matrices.empty()) {
         // The ids of the uniforms may have changed, so remap those
         for (uint32_t &id : other_state_block_ids) {
-          if (auto it = pass._matrix_vars.find(id); it != pass._matrix_vars.end()) {
+          if (auto it = pass._matrix_vars.find(SpirVId(id)); it != pass._matrix_vars.end()) {
             id = it->second._id;
           }
         }
@@ -458,22 +471,22 @@ create_modules(VulkanGraphicsStateGuardian *gsg) {
       if (convert_color_scale && push_constant_ids[1] != 0) {
         // We'll have to convert this from vec4 to whatever it is.
         const ShaderType *vec4_type = push_constant_block_type->get_member(1).type;
-        transformer.run(SpirVReplaceVariableTypePass(push_constant_ids[1], vec4_type, spv::StorageClassUniformConstant));
+        transformer.run(SpirVReplaceVariableTypePass(SpirVId(push_constant_ids[1]), vec4_type, spv::StorageClassUniformConstant));
       }
       transformer.run(SpirVMakeBlockPass(push_constant_block_type,
-                                         push_constant_ids, spv::StorageClassPushConstant));
+                                         to_spirv_ids(push_constant_ids), spv::StorageClassPushConstant));
     }
 
     // Create UBOs and a push constant block for the uniforms.
     if (other_state_block_type != nullptr) {
       transformer.run(SpirVMakeBlockPass(other_state_block_type->as_struct(),
-                                         other_state_block_ids, spv::StorageClassUniform,
+                                         to_spirv_ids(other_state_block_ids), spv::StorageClassUniform,
                                          0, VulkanGraphicsStateGuardian::DS_dynamic_uniforms));
     }
     if (shader_input_block_type != nullptr) {
       auto ids = spv_module->get_parameter_ids_from_names(shader_input_block_params);
       transformer.run(SpirVMakeBlockPass(shader_input_block_type->as_struct(),
-                                         ids, spv::StorageClassUniform,
+                                         to_spirv_ids(ids), spv::StorageClassUniform,
                                          0, VulkanGraphicsStateGuardian::DS_shader_attrib));
     }
 
@@ -530,9 +543,21 @@ create_modules(VulkanGraphicsStateGuardian *gsg) {
       // testing modes.
       SpirVInjectAlphaTestPass pass(SpirVInjectAlphaTestPass::M_greater, 0, true);
       transformer.run(pass);
-      if (pass._compare_op_offset != 0) {
+      if (!pass._compare_op_ids.empty()) {
         _alpha_test_code = transformer.get_result();
-        _alpha_test_compare_op_offset = pass._compare_op_offset;
+
+        // Locate the injected comparisons (there is one for every return
+        // statement), so that we can easily change their opcodes later.
+        for (ShaderModuleSpirV::Instruction op : _alpha_test_code) {
+          if (op.opcode >= spv::OpFOrdEqual &&
+              op.opcode <= spv::OpFUnordGreaterThanEqual &&
+              std::find(pass._compare_op_ids.begin(), pass._compare_op_ids.end(),
+                        SpirVId(op.args[1])) != pass._compare_op_ids.end()) {
+            // The opcode is in the word preceding the arguments.
+            _alpha_test_compare_op_offsets.push_back((op.args - 1) - _alpha_test_code.get_data());
+          }
+        }
+        nassertd(_alpha_test_compare_op_offsets.size() == pass._compare_op_ids.size()) {}
       }
     }
   }
@@ -556,7 +581,7 @@ VkShaderModule VulkanShaderContext::
 get_fragment_module(VkDevice device, RenderAttrib::PandaCompareFunc alpha_test_mode) {
   if (alpha_test_mode == RenderAttrib::M_none ||
       alpha_test_mode == RenderAttrib::M_always ||
-      _alpha_test_compare_op_offset == 0) {
+      _alpha_test_compare_op_offsets.empty()) {
     return _modules[(size_t)Shader::Stage::FRAGMENT];
   }
 
@@ -585,12 +610,14 @@ get_fragment_module(VkDevice device, RenderAttrib::PandaCompareFunc alpha_test_m
     (5u << spv::WordCountShift) | spv::OpFOrdLessThan, // M_greater_equal
   };
 
-  nassertr(_alpha_test_compare_op_offset < _alpha_test_code.get_data_size(), VK_NULL_HANDLE);
   uint32_t *code = (uint32_t *)_alpha_test_code.get_data();
-  uint32_t current_op = code[_alpha_test_compare_op_offset];
-  nassertr(current_op >= ((5u << spv::WordCountShift) | spv::OpFOrdEqual) &&
-           current_op <= ((5u << spv::WordCountShift) | spv::OpFUnordGreaterThanEqual), VK_NULL_HANDLE);
-  code[_alpha_test_compare_op_offset] = opcodes[i];
+  for (size_t offset : _alpha_test_compare_op_offsets) {
+    nassertr(offset < _alpha_test_code.get_data_size(), VK_NULL_HANDLE);
+    uint32_t current_op = code[offset];
+    nassertr(current_op >= ((5u << spv::WordCountShift) | spv::OpFOrdEqual) &&
+             current_op <= ((5u << spv::WordCountShift) | spv::OpFUnordGreaterThanEqual), VK_NULL_HANDLE);
+    code[offset] = opcodes[i];
+  }
 
   VkShaderModuleCreateInfo module_info;
   module_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;

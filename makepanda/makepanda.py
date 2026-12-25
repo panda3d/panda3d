@@ -3278,6 +3278,11 @@ if tp_dir is not None:
                     CopyFile(GetOutputDir() + "/python/ppythonw.exe", SDK["PYTHON"] + "/pythonw.exe")
                 ConditionalWriteFile(GetOutputDir() + "/python/panda.pth", "..\n../bin\n")
 
+                # Tells run_pytest.exe where to find the Python standard
+                # library relative to its own location.
+                ConditionalWriteFile(GetOutputDir() + "/bin/run_pytest._pth",
+                    "../python/Lib\n../python/DLLs\n../python/Lib/site-packages\n..\n.\n")
+
 # Copy over the MSVC runtime.
 if GetTarget() == 'windows' and "VISUALSTUDIO" in SDK:
     vcver = "%s%s" % (SDK["MSVC_VERSION"][0], 0)        # ignore minor version.
@@ -6158,8 +6163,8 @@ if True:
 
 OPTS=['DIR:tests/catch2']
 TargetAdd('run_cxx_tests_catch_amalgamated.obj', opts=OPTS, input='catch_amalgamated.cpp')
-TargetAdd('run_cxx_tests.exe', input='run_cxx_tests_catch_amalgamated.obj')
 
+cxx_test_objs = ['run_cxx_tests_catch_amalgamated.obj']
 for tdir in sorted(os.listdir('tests')):
     if tdir == 'catch2' or not os.path.isdir(os.path.join('tests', tdir)):
         continue
@@ -6167,8 +6172,10 @@ for tdir in sorted(os.listdir('tests')):
     for tfile in GetDirectoryContents('tests/' + tdir, ["test_*.cxx"]):
         obj = 'run_cxx_tests_%s_%s.obj' % (tdir, os.path.splitext(tfile)[0])
         TargetAdd(obj, opts=OPTS, input=tfile)
-        TargetAdd('run_cxx_tests.exe', input=obj)
+        cxx_test_objs.append(obj)
 
+for obj in cxx_test_objs:
+    TargetAdd('run_cxx_tests.exe', input=obj)
 TargetAdd('run_cxx_tests.exe', input=COMMON_PANDA_LIBS)
 TargetAdd('run_cxx_tests.exe', opts=['SUBSYSTEM:CONSOLE', 'ZLIB', 'SPIRV-TOOLS'])
 
@@ -6340,7 +6347,7 @@ if RUNTESTS:
     else:
         cmdstr = BracketNameWithQuotes(cxx_runner)
     if GetVerbose():
-        cmdstr += " -s"
+        cmdstr += " -r compact -s"
     oscmd(cmdstr)
 
     # Then the Python test suite, excluding the C++ tests.
