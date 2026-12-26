@@ -49,3 +49,33 @@ set_result(PyObject *result) {
   nassertv(_exception == nullptr);
   Py_XSETREF(_exc_value, Py_NewRef(result));
 }
+
+/**
+ * Returns a new reference to the future that this task is currently waiting
+ * on, or nullptr if there is none.
+ */
+INLINE PyObject *PythonTask::
+get_fut_waiter() const {
+  LightMutexHolder holder(_cancel_lock);
+  return Py_XNewRef(_fut_waiter);
+}
+
+/**
+ * Makes the task forget about the future that it was waiting on.  Returns
+ * that future, if any, the reference to which is transferred to the caller.
+ */
+INLINE PyObject *PythonTask::
+clear_fut_waiter() {
+  LightMutexHolder holder(_cancel_lock);
+  return std::exchange(_fut_waiter, nullptr);
+}
+
+/**
+ * Returns true if a cancellation was requested that has not yet been
+ * delivered to the task, and clears the request if so.
+ */
+INLINE bool PythonTask::
+take_cancel() {
+  LightMutexHolder holder(_cancel_lock);
+  return std::exchange(_must_cancel, false);
+}

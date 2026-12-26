@@ -107,6 +107,7 @@ do_task() {
   case DS_exit:
   case DS_interrupt:
   case DS_await:
+  case DS_cancel:
     // Just return these results through.
     return result;
   }
@@ -120,8 +121,7 @@ do_task() {
  * Override this function to do something useful when the task has been added
  * to the active queue.
  *
- * This function is called with the lock held.  You may temporarily release if
- * it necessary, but be sure to return with it held.
+ * This function is called with the lock *not* held.
  */
 void AsyncTaskSequence::
 upon_birth(AsyncTaskManager *manager) {
@@ -136,13 +136,10 @@ upon_birth(AsyncTaskManager *manager) {
  * task has been removed because it exited normally (returning DS_done), or
  * false if it was removed for some other reason (e.g.
  * AsyncTaskManager::remove()).  By the time this method is called, _manager
- * has been cleared, so the parameter manager indicates the original
+ * may have been cleared, so the parameter manager indicates the original
  * AsyncTaskManager that owned this task.
  *
- * The normal behavior is to throw the done_event only if clean_exit is true.
- *
- * This function is called with the lock held.  You may temporarily release if
- * it necessary, but be sure to return with it held.
+ * This function is called with the lock *not* held.
  */
 void AsyncTaskSequence::
 upon_death(AsyncTaskManager *manager, bool clean_exit) {

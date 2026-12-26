@@ -56,7 +56,7 @@ add(Callable callable, std::string name, int sort, int priority) {
 
 /**
  * Returns the number of tasks that are currently active or sleeping within
- * the task manager.
+ * the task manager, including those that are waiting on a future.
  */
 INLINE size_t AsyncTaskManager::
 get_num_tasks() const {

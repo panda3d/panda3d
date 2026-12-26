@@ -50,7 +50,6 @@ AsyncTaskChain(AsyncTaskManager *manager, std::string name, int num_threads,
   _frame_sync(false),
   _num_busy_threads(0),
   _num_tasks(0),
-  _num_awaiting_tasks(0),
   _state(S_initial),
   _current_sort(-INT_MAX),
   _pickup_mode(false),
@@ -299,15 +298,7 @@ add(AsyncTask *task) {
   nassertv(task->is_runnable());
 
   task->_chain_name = get_name();
-  task->upon_birth(_manager);
-
-  if (task_cat.is_debug()) {
-    task_cat.debug()
-      << "Adding " << *task << "\n";
-  }
-
-  MutexHolder holder(_manager->_lock);
-  do_add(task);
+  _manager->add(task);
 }
 
 /**
@@ -343,7 +334,7 @@ wait_for_tasks() {
 
 /**
  * Returns the number of tasks that are currently active or sleeping within
- * the task chain.
+ * the task chain, including those that are waiting on a future.
  */
 int AsyncTaskChain::
 get_num_tasks() const {
@@ -352,14 +343,16 @@ get_num_tasks() const {
 }
 
 /**
- * Returns the set of tasks that are active or sleeping on the task chain, at
- * the time of the call.
+ * Returns the set of all tasks on the task chain, at the time of the call:
+ * those that are active, those that are sleeping, and those that are waiting
+ * on a future.
  */
 AsyncTaskCollection AsyncTaskChain::
 get_tasks() const {
   MutexHolder holder(_manager->_lock);
   AsyncTaskCollection result = do_get_active_tasks();
   result.add_tasks_from(do_get_sleeping_tasks());
+  result.add_tasks_from(do_get_awaiting_tasks());
   return result;
 }
 
@@ -430,13 +423,14 @@ write(ostream &out, int indent_level) const {
  * Adds the indicated task to the active queue.  It is an error if the task is
  * already added to this or any other active queue.
  *
- * This is normally called only by the AsyncTaskManager.  Assumes the lock is
+ * This is normally called only by the AsyncTaskManager, which is responsible
+ * for setting the task's _manager pointer beforehand.  Assumes the lock is
  * already held.
  */
 void AsyncTaskChain::
 do_add(AsyncTask *task) {
   nassertv(task->_chain == nullptr &&
-           task->_manager == nullptr &&
+           task->_manager == _manager &&
            task->_chain_name == get_name() &&
            task->_state == AsyncTask::S_inactive);
   nassertv(!do_has_task(task));
@@ -444,7 +438,6 @@ do_add(AsyncTask *task) {
   do_start_threads();
 
   task->_chain = this;
-  task->_manager = _manager;
 
   double now = _manager->_clock->get_frame_time();
   task->_start_time = now;
@@ -465,27 +458,94 @@ do_add(AsyncTask *task) {
 
   } else {
     // This is an active task.  Add it to the active set.
-    task->_state = AsyncTask::S_active;
     if (task_cat.is_spam()) {
       task_cat.spam()
         << "Adding " << *task << " with sort " << task->get_sort()
         << " to chain " << get_name() << " with current_sort "
         << _current_sort << "\n";
     }
-    if (task->get_sort() >= _current_sort) {
-      // It will run this frame.
-      _active.push_back(task);
-      push_heap(_active.begin(), _active.end(), AsyncTaskSortPriority());
-    } else {
-      // It will run next frame.
-      _next_active.push_back(task);
-    }
+    do_activate(task);
   }
   ++_num_tasks;
   ++(_manager->_num_tasks);
   _needs_cleanup = true;
 
   _cvar.notify_all();
+}
+
+/**
+ * Marks the task as active and puts it on the appropriate queue to be run at
+ * the next opportunity.  The task must be on this chain, but not on any of
+ * its queues.  Assumes the lock is held.
+ */
+void AsyncTaskChain::
+do_activate(AsyncTask *task) {
+  task->_state = AsyncTask::S_active;
+
+  if (task->get_sort() >= _current_sort) {
+    // It will run this frame.
+    _active.push_back(task);
+    push_heap(_active.begin(), _active.end(), AsyncTaskSortPriority());
+  } else {
+    // It will run next frame.
+    _next_active.push_back(task);
+  }
+
+  _cvar.notify_all();
+}
+
+/**
+ * Makes sure that a task that has returned DS_await, or that may be about to,
+ * will get to run again.  Assumes the lock is held.
+ *
+ * Call this after something changes that a waiting task might care about.
+ * Calling this spuriously is allowed since a task will just go back to sleep
+ * if it was woken without a good reason.
+ *
+ * If the force parameter is set to true, a sleeping task will be woken up so
+ * that it runs at the next opportunity.
+ */
+void AsyncTaskChain::
+do_wake(AsyncTask *task, bool force) {
+  nassertv(task->_chain == this);
+
+  switch (task->_state) {
+  case AsyncTask::S_awaiting:
+    {
+      PT(AsyncTask) hold_task = task;
+      TaskSet::iterator it = _awaiting.find(task);
+      nassertv(it != _awaiting.end());
+      _awaiting.erase(it);
+      do_activate(task);
+    }
+    break;
+
+  case AsyncTask::S_servicing:
+    // It is running right now.  It may have only just called
+    // add_waiting_task() and be about to return DS_await, so leave a note for
+    // service_one_task() that it should not be put to sleep.
+    task->_wake_pending = true;
+    break;
+
+  case AsyncTask::S_sleeping:
+    if (force) {
+      PT(AsyncTask) hold_task = task;
+      int index = find_task_on_heap(_sleeping, task);
+      nassertv(index != -1);
+      _sleeping.erase(_sleeping.begin() + index);
+      make_heap(_sleeping.begin(), _sleeping.end(), AsyncTaskSortWakeTime());
+
+      task->_start_frame = _manager->_clock->get_frame_count();
+      do_activate(task);
+    }
+    break;
+
+  default:
+    // It is not waiting.  Either it is already going to run again, at which
+    // point it will find out for itself what happened, or it is on its way
+    // out, and no longer cares.
+    break;
+  }
 }
 
 /**
@@ -515,6 +575,18 @@ do_remove(AsyncTask *task, bool upon_death) {
       PT(AsyncTask) hold_task = task;
       _sleeping.erase(_sleeping.begin() + index);
       make_heap(_sleeping.begin(), _sleeping.end(), AsyncTaskSortWakeTime());
+      cleanup_task(task, upon_death, false);
+    }
+    return true;
+
+  case AsyncTask::S_awaiting:
+    // Waiting on a future, which is left as it is.  It still has the task on
+    // its list, but it will see that the task is no longer waiting for it.
+    {
+      PT(AsyncTask) hold_task = task;
+      TaskSet::iterator it = _awaiting.find(task);
+      nassertr(it != _awaiting.end(), false);
+      _awaiting.erase(it);
       cleanup_task(task, upon_death, false);
     }
     return true;
@@ -624,15 +696,55 @@ do_cleanup() {
     dead.push_back(task);
     cleanup_task(task, false, false);
   }
+  for (AsyncTask *task : _awaiting) {
+    dead.push_back(task);
+    cleanup_task(task, false, false);
+  }
+
+  // From here on, only the dead list holds on to these tasks.
+  _active.clear();
+  _this_active.clear();
+  _next_active.clear();
+  _sleeping.clear();
+  _awaiting.clear();
 
   // There might still be one task remaining: the currently-executing task.
   nassertv(_num_tasks == 0 || _num_tasks == 1);
 
+  // Mark all of them as cancelled before we release the lock, so that none of
+  // them can be mistaken for a task that was never scheduled, and be added
+  // back by a future that it had been waiting on.  Tasks waiting on each other
+  // are common, so do this for all tasks before notifying any.
+  TaskHeap cancelled;
+  cancelled.reserve(dead.size());
+  for (ti = dead.begin(); ti != dead.end(); ++ti) {
+    AsyncTask *task = (*ti);
+    if (task->set_future_state(AsyncFuture::FS_cancelled)) {
+      cancelled.push_back(task);
+    }
+  }
+
   // Now go back and call the upon_death functions.
   _manager->_lock.unlock();
+  for (ti = cancelled.begin(); ti != cancelled.end(); ++ti) {
+    (*ti)->notify_done(false);
+  }
   for (ti = dead.begin(); ti != dead.end(); ++ti) {
     (*ti)->upon_death(_manager, false);
   }
+
+  // Only release the tasks from the manager now, since notify_done() uses the
+  // pointer to decide where to schedule any done callbacks.
+  _manager->_lock.lock();
+  for (ti = dead.begin(); ti != dead.end(); ++ti) {
+    (*ti)->_manager = nullptr;
+  }
+  _manager->_lock.unlock();
+
+  // Drop the references before we grab the lock again, since destructing a
+  // task may require the GIL and may run arbitrary Python code.
+  cancelled.clear();
+  dead.clear();
   _manager->_lock.lock();
 
   if (task_cat.is_spam()) {
@@ -652,7 +764,8 @@ do_has_task(AsyncTask *task) const {
   return (find_task_on_heap(_active, task) != -1 ||
           find_task_on_heap(_next_active, task) != -1 ||
           find_task_on_heap(_sleeping, task) != -1 ||
-          find_task_on_heap(_this_active, task) != -1);
+          find_task_on_heap(_this_active, task) != -1 ||
+          _awaiting.count(task) != 0);
 }
 
 /**
@@ -698,6 +811,7 @@ service_one_task(AsyncTaskChain::AsyncTaskChainThread *thread) {
     nassertv(task->get_sort() == _current_sort);
     nassertv(task->_state == AsyncTask::S_active);
     task->_state = AsyncTask::S_servicing;
+    task->_wake_pending = false;
     task->_servicing_thread = thread;
 
     AsyncTask::DoneStatus ds = task->unlock_and_do_task();
@@ -708,8 +822,9 @@ service_one_task(AsyncTaskChain::AsyncTaskChainThread *thread) {
     task->_servicing_thread = nullptr;
 
     if (task->_chain == this) {
-      if (task->_state == AsyncTask::S_servicing_removed) {
-        // This task wants to kill itself.
+      if (task->_state == AsyncTask::S_servicing_removed ||
+          ds == AsyncTask::DS_cancel) {
+        // This task was removed while it was running, or was cancelled.
         cleanup_task(task, true, false);
 
       } else if (task->_chain_name != get_name()) {
@@ -763,10 +878,16 @@ service_one_task(AsyncTaskChain::AsyncTaskChainThread *thread) {
           break;
 
         case AsyncTask::DS_await:
+          if (task->_wake_pending) {
+            // Someone called do_wake() while we were still servicing the
+            // task.  Put it right back on the active queue.
+            do_activate(task);
+            break;
+          }
           // The task wants to wait for another one to finish.
           task->_state = AsyncTask::S_awaiting;
+          _awaiting.insert(task);
           _cvar.notify_all();
-          ++_num_awaiting_tasks;
           break;
 
         default:
@@ -794,7 +915,14 @@ service_one_task(AsyncTaskChain::AsyncTaskChainThread *thread) {
  * about to be removed from the active queue.  Assumes the lock is held.
  *
  * If upon_death is true, then task->upon_death() will also be called, with
- * the indicated clean_exit parameter.
+ * the indicated clean_exit parameter, and the task is released from the task
+ * manager.
+ *
+ * If upon_death is false, the task is only taken off this chain, and its
+ * _manager pointer is left alone, so that other threads don't mistake a task
+ * that is being moved for one that was never added.  The caller must either
+ * add it to a chain again before releasing the lock, or clear the pointer
+ * after having called notify_done() and upon_death().
  *
  * Note that the lock may be temporarily released by this method.
  */
@@ -817,16 +945,19 @@ cleanup_task(AsyncTask *task, bool upon_death, bool clean_exit) {
   _manager->remove_task_by_name(task);
 
   if (upon_death) {
+    // Do this inside the lock, so that from the moment a task has left its
+    // chain, done() tells it apart from one that was never scheduled.
+    bool notify = task->set_future_state(clean_exit ? AsyncFuture::FS_finished
+                                                    : AsyncFuture::FS_cancelled);
     _manager->_lock.unlock();
-    if (task->set_future_state(clean_exit ? AsyncFuture::FS_finished
-                                          : AsyncFuture::FS_cancelled)) {
+    if (notify) {
       task->notify_done(clean_exit);
     }
     task->upon_death(_manager, clean_exit);
     _manager->_lock.lock();
-  }
 
-  task->_manager = nullptr;
+    task->_manager = nullptr;
+  }
 }
 
 /**
@@ -948,7 +1079,7 @@ finish_sort_group() {
     filter_timeslice_priority();
   }
 
-  nassertr((size_t)_num_tasks == _active.size() + _this_active.size() + _next_active.size() + _sleeping.size() + (size_t)_num_awaiting_tasks, true);
+  nassertr((size_t)_num_tasks == _active.size() + _this_active.size() + _next_active.size() + _sleeping.size() + _awaiting.size(), true);
   make_heap(_active.begin(), _active.end(), AsyncTaskSortPriority());
 
   _current_sort = -INT_MAX;
@@ -1179,6 +1310,21 @@ do_get_sleeping_tasks() const {
 }
 
 /**
+ * Returns the set of tasks on the task chain that are waiting for a future to
+ * be done, at the time of the call.  Assumes the lock is held.
+ */
+AsyncTaskCollection AsyncTaskChain::
+do_get_awaiting_tasks() const {
+  AsyncTaskCollection result;
+
+  for (AsyncTask *task : _awaiting) {
+    result.add_task(task);
+  }
+
+  return result;
+}
+
+/**
  * The private implementation of poll(), this assumes the lock is already
  * held.
  */
@@ -1368,6 +1514,11 @@ do_write(ostream &out, int indent_level) const {
 
     write_task_line(out, indent_level, task, now);
   }
+
+  // Finally, the tasks that are waiting on a future, in no particular order.
+  for (AsyncTask *task : _awaiting) {
+    write_task_line(out, indent_level, task, now);
+  }
 }
 
 /**
@@ -1393,6 +1544,11 @@ write_task_line(ostream &out, int indent_level, AsyncTask *task, double now) con
     sprintf(buffer, "%c%-32s %8.1f",
             servicing_flag, name.c_str(),
             task->_wake_time - now);
+  } else if (task->_state == AsyncTask::S_awaiting) {
+    // These have no wake time, since they are waiting on a future instead.
+    string name = task->get_name().substr(0, 32);
+    sprintf(buffer, "%c%-32s %8s",
+            servicing_flag, name.c_str(), "await");
   } else {
     // For active tasks, don't include a wake time.  This means we have more
     // space for the name.

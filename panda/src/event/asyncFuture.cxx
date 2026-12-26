@@ -48,16 +48,20 @@ AsyncFuture::
 }
 
 /**
- * Cancels the future.  Returns true if it was cancelled, or false if the
- * future was already done.  Either way, done() will return true after this
- * call returns.
+ * Cancels the future.  Returns true if it was cancelled, or a cancellation was
+ * requested, or false if there was nothing to cancel.
  *
  * Please note that calling this is not a guarantee that the operation
- * corresponding this future does not run.  It could already be in the process
- * of running, or perhaps not respond to a cancel signal.  All this guarantees
- * is that the future is marked as done when this call returns.
+ * corresponding to this future does not run.  It could already be in the
+ * process of running, or perhaps not respond to a cancel signal.
  *
- * In the case of a task, this is equivalent to remove().
+ * For a regular future, done() is guaranteed to be true after this returns.
+ * For a coroutine task, this will schedule a CancelledError to be raised at
+ * its current or next suspension point, which may be caught and ignored by the
+ * coroutine.  For a regular task, this is equivalent to calling remove().
+ *
+ * @see AsyncTask::cancel()
+ * @see PythonTask::cancel()
  */
 bool AsyncFuture::
 cancel() {
@@ -290,15 +294,27 @@ set_result(TypedObject *ptr, ReferenceCount *ref_ptr) {
 }
 
 /**
- * Indicates that the given task is waiting for this future to complete.  When
- * the future is done, it will reactivate the given task.  If this is called
- * while the future is already done, schedules the task immediately.
+ * Indicates that the given task is waiting for this future to complete.
+ *
+ * If the task is running, it is expected to return DS_await right after this
+ * call, and it will be reactivated when the future is done.
+ *
+ * If the task has not been added to a task manager, it is treated as a
+ * callback instead: it will be added to the task manager when the future is
+ * done, or right away if the future is already done.
+ *
+ * A task that is running inside an AsyncTaskSequence may not be passed in,
+ * since it is the sequence that would need to be reactivated, which cannot be
+ * found from the task.  Such a task has to poll the future instead.
+ *
  * Assumes the manager's lock is not held.
  * @returns true if the future was pending, false if it was already done.
  */
 bool AsyncFuture::
 add_waiting_task(AsyncTask *task) {
   nassertr(task->is_runnable(), false);
+  nassertr(task->_chain != nullptr ||
+           task->_state != AsyncTask::S_active_nested, false);
 
   // We have to make sure we're not going to change state while we're in the
   // process of adding the task.
@@ -321,7 +337,8 @@ add_waiting_task(AsyncTask *task) {
 }
 
 /**
- * Reactivates the given task.  Assumes the manager lock is not held.
+ * Called when the future is done, for each task that was passed to
+ * add_waiting_task().  Assumes the manager lock is not held.
  */
 void AsyncFuture::
 wake_task(AsyncTask *task) {
@@ -336,57 +353,25 @@ wake_task(AsyncTask *task) {
   }
 
   MutexHolder holder(manager->_lock);
-  switch (task->_state) {
-  case AsyncTask::S_servicing_removed:
-    nassertv(task->_manager == _manager);
-    // Re-adding a self-removed task; this just means clearing the removed
-    // flag.
-    task->_state = AsyncTask::S_servicing;
-    return;
 
-  case AsyncTask::S_active:
-    // It could have already been activated, such as by a cancel() which then
-    // indirectly caused the awaiting future to be cancelled.  Do nothing.
-    return;
-
-  case AsyncTask::S_inactive:
-    // Schedule it immediately.
-    nassertv(task->_manager == nullptr);
-
-    if (task_cat.is_debug()) {
-      task_cat.debug()
-        << "Adding " << *task << " (woken by future " << *this << ")\n";
-    }
-
-    {
-      manager->_lock.unlock();
-      task->upon_birth(manager);
-      manager->_lock.lock();
-      nassertv(task->_manager == nullptr &&
-               task->_state == AsyncTask::S_inactive);
-
-      AsyncTaskChain *chain = manager->do_find_task_chain(task->_chain_name);
-      if (chain == nullptr) {
-        task_cat.warning()
-          << "Creating implicit AsyncTaskChain " << task->_chain_name
-          << " for " << manager->get_type() << " " << manager->get_name() << "\n";
-        chain = manager->do_make_task_chain(task->_chain_name);
-      }
-      chain->do_add(task);
-    }
-    return;
-
-  case AsyncTask::S_awaiting:
-    nassertv(task->_manager == _manager);
-    task->_state = AsyncTask::S_active;
-    task->_chain->_active.push_back(task);
-    --task->_chain->_num_awaiting_tasks;
-    return;
-
-  default:
-    nassert_raise("unexpected task state");
-    return;
+  AsyncTaskChain *chain = task->_chain;
+  if (chain != nullptr) {
+    // It is on a task chain, so it is a task that has returned DS_await, or
+    // is about to.  It may also have stopped waiting for us a long time ago
+    // and moved on to something else; do_wake() does the right thing in
+    // every case.
+    nassertv(chain->_manager == manager);
+    chain->do_wake(task);
   }
+  else if (task->_state == AsyncTask::S_inactive &&
+           task->_manager == nullptr &&
+           !task->done()) {
+    // It was never scheduled, so it is a callback.
+    manager->do_add(task);
+  }
+  // Otherwise, it is no longer waiting for us: it has since finished, or is
+  // just being added or cleaned up by another thread, or has been made part
+  // of an AsyncTaskSequence.
 }
 
 /**

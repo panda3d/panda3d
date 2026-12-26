@@ -228,11 +228,96 @@ def test_task_cancel_during_run():
         task.result()
 
 
-@pytest.mark.skipif(not core.Thread.is_threading_supported(),
-                    reason="Threading support disabled")
+def test_task_return_cancel():
+    # A task function that returns DS_cancel ends up cancelled, just as though
+    # the task had been removed while it was running.
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_task_return_cancel")
+    deaths = []
+
+    def task_main(task):
+        return core.AsyncTask.DS_cancel
+
+    task = core.PythonTask(task_main)
+    task.set_task_chain(task_chain.name)
+    task.set_upon_death(lambda task: deaths.append(task))
+    task_mgr.add(task)
+    task_chain.poll()
+
+    assert not task.is_alive()
+    assert task.done()
+    assert task.cancelled()
+    assert deaths == [task]
+    with pytest.raises(CancelledError):
+        task.result()
+
+
+def test_task_return_cancel_sequence():
+    # Returning DS_cancel inside a sequence cancels the sequence.
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_task_return_cancel_sequence")
+    ran = []
+
+    def task_main(task):
+        ran.append(task.name)
+        if task.name == 'second':
+            return core.AsyncTask.DS_cancel
+        return task.done
+
+    seq = core.AsyncTaskSequence('seq')
+    for name in ('first', 'second', 'third'):
+        seq.add_task(core.PythonTask(task_main, name))
+    seq.set_task_chain(task_chain.name)
+    task_mgr.add(seq)
+
+    for i in range(5):
+        task_chain.poll()
+
+    assert ran == ['first', 'second']
+    assert not seq.is_alive()
+    assert seq.done()
+    assert seq.cancelled()
+
+
+def test_task_raise_cancelled():
+    # A CancelledError that is raised by a task function is not special: it is
+    # an exception like any other, and does not quietly cancel the task.  This
+    # is unlike a coroutine, which is cancelled if it lets one escape.
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_task_raise_cancelled")
+
+    other = core.AsyncFuture()
+    other.cancel()
+    runs = []
+
+    def task_main(task):
+        runs.append(len(runs))
+        if len(runs) == 1:
+            raise CancelledError
+        elif len(runs) == 2:
+            # This is how it would normally come about.
+            other.result()
+        return task.done
+
+    task = core.PythonTask(task_main, 'task_main')
+    task.set_task_chain(task_chain.name)
+    task_mgr.add(task)
+
+    try:
+        for i in range(2):
+            with pytest.raises(CancelledError):
+                task_chain.poll()
+            assert len(runs) == i + 1
+            assert not task.done()
+            assert not task.cancelled()
+    finally:
+        task.remove()
+
+
 def test_task_cancel_waiting():
-    # Calling result() in a threaded task chain should cancel the future being
-    # waited on if the surrounding task is cancelled.
+    # A coroutine that is blocking on result() in a threaded task chain gets a
+    # CancelledError if that future is cancelled, which cancels the task if it
+    # does not catch it.
     task_mgr = core.AsyncTaskManager.get_global_ptr()
     task_chain = task_mgr.make_task_chain("test_task_cancel_waiting")
     task_chain.set_num_threads(1)
@@ -240,8 +325,7 @@ def test_task_cancel_waiting():
     fut = core.AsyncFuture()
 
     async def task_main(task):
-        # This will block the thread this task is in until the future is done,
-        # or until the task is cancelled (which implicitly cancels the future).
+        # This will block the thread this task is in until the future is done.
         fut.result()
         return task.done
 
@@ -260,6 +344,99 @@ def test_task_cancel_waiting():
 
     finally:
         task_chain.stop_threads()
+
+
+@pytest.mark.skipif(not core.Thread.is_threading_supported(),
+                    reason="Threading support disabled")
+@pytest.mark.parametrize('coroutine', (False, True))
+def test_task_cancel_blocked(coroutine):
+    # Cancelling a task that is blocked on result() in a threaded task chain
+    # should not cancel the future, nor interrupt the call, whether or not the
+    # task is a coroutine.  Only awaiting a future ties it to the task.
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_task_cancel_blocked")
+    task_chain.set_num_threads(1)
+
+    fut = core.AsyncFuture()
+    later = core.AsyncFuture()
+    started = core.AsyncFuture()
+    steps = []
+
+    def block(task):
+        started.set_result(None)
+        steps.append(fut.result())
+        return task.done
+
+    if coroutine:
+        async def task_main(task):
+            block(task)
+            # This is the first that the coroutine gets to hear about it.
+            try:
+                await later
+            except CancelledError:
+                steps.append('cancelled')
+                raise
+    else:
+        task_main = block
+
+    task = core.PythonTask(task_main, 'task_main')
+    task.set_task_chain(task_chain.name)
+    task_mgr.add(task)
+
+    task_chain.start_threads()
+    try:
+        started.wait()
+        assert not task.done()
+        assert task.cancel()
+
+        # Give it a moment to do the wrong thing.
+        task.wait(0.05)
+        assert not fut.done()
+        assert not task.done()
+        assert steps == []
+
+        fut.set_result('result')
+        task.wait(10.0)
+
+        assert not fut.cancelled()
+        assert task.done()
+        assert task.cancelled()
+        if coroutine:
+            assert steps == ['result', 'cancelled']
+            assert later.cancelled()
+        else:
+            assert steps == ['result']
+            assert not later.done()
+
+    finally:
+        if not fut.done():
+            fut.set_result(None)
+        task_chain.stop_threads()
+
+
+def test_task_cancel_sleeping():
+    # Cancelling a coroutine that is waiting out its delay should not have to
+    # wait for the delay to elapse.
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_task_cancel_sleeping")
+    ran = []
+
+    async def task_main():
+        ran.append(True)
+
+    task = core.PythonTask(task_main(), 'task_main')
+    task.set_task_chain(task_chain.name)
+    task.set_delay(1000.0)
+    task_mgr.add(task)
+
+    task_chain.poll()
+    assert task.state == core.AsyncTask.S_sleeping
+
+    assert task.cancel()
+    task_chain.poll()
+    assert task.done()
+    assert task.cancelled()
+    assert not ran
 
 
 def test_task_cancel_awaiting():
@@ -374,6 +551,137 @@ def test_coro_await_cancel_resistant_coro():
     task_mgr.poll()
     assert task.done()
     assert not task.cancelled()
+
+
+def test_coro_await_cancel_slow_task():
+    # Cancel a coro that is awaiting a task that takes a few frames to respond
+    # to its cancellation.  The outer coro should stay asleep until then.
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_coro_await_cancel_slow_task")
+
+    fut = core.AsyncFuture()
+
+    def inner_main():
+        try:
+            yield fut
+        except CancelledError:
+            yield
+            yield
+            raise
+
+    async def outer_main():
+        await inner
+
+    inner = core.PythonTask(inner_main(), 'inner_main')
+    inner.set_task_chain(task_chain.name)
+    task_mgr.add(inner)
+
+    outer = core.PythonTask(outer_main(), 'outer_main')
+    outer.set_task_chain(task_chain.name)
+    task_mgr.add(outer)
+
+    task_chain.poll()
+    assert inner.state == core.AsyncTask.S_awaiting
+    assert outer.state == core.AsyncTask.S_awaiting
+
+    assert outer.cancel()
+    assert fut.cancelled()
+
+    num_polls = 0
+    while not inner.done():
+        assert outer.state == core.AsyncTask.S_awaiting
+        task_chain.poll()
+        num_polls += 1
+        assert num_polls < 10
+
+    assert num_polls == 3
+    task_chain.poll()
+    assert inner.cancelled()
+    assert outer.done()
+    assert outer.cancelled()
+
+
+def test_coro_cancel_before_return():
+    # A coro that is cancelled while it is running, but returns normally
+    # before the cancellation can be delivered, should still be cancelled.
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_coro_cancel_before_return")
+
+    async def coro_main():
+        assert task.cancel()
+        return 42
+
+    task = core.PythonTask(coro_main(), 'coro_main')
+    task.set_task_chain(task_chain.name)
+    task_mgr.add(task)
+    task_chain.poll()
+
+    assert task.done()
+    assert task.cancelled()
+    with pytest.raises(CancelledError):
+        task.result()
+
+
+def test_coro_await_unscheduled_task():
+    # Awaiting a task that was never added to the task manager schedules it.
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_coro_await_unscheduled_task")
+
+    async def inner_main():
+        return 123
+
+    async def outer_main():
+        return await inner
+
+    inner = core.PythonTask(inner_main(), 'inner_main')
+    inner.set_task_chain(task_chain.name)
+    assert not inner.is_alive()
+
+    outer = core.PythonTask(outer_main(), 'outer_main')
+    outer.set_task_chain(task_chain.name)
+    task_mgr.add(outer)
+
+    for i in range(3):
+        task_chain.poll()
+
+    assert inner.done()
+    assert outer.done()
+    assert outer.result() == 123
+
+
+@pytest.mark.skipif(not core.Thread.is_threading_supported(),
+                    reason="Threading support disabled")
+def test_coro_await_task_threaded():
+    # Await tasks that are finishing in other threads at the same time.
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_coro_await_task_threaded")
+    task_chain.set_num_threads(4)
+
+    async def inner_main(i):
+        return i
+
+    async def outer_main(inner):
+        return await inner
+
+    outers = []
+    try:
+        for i in range(200):
+            inner = core.PythonTask(inner_main(i), 'inner_main')
+            inner.set_task_chain(task_chain.name)
+            task_mgr.add(inner)
+
+            outer = core.PythonTask(outer_main(inner), 'outer_main')
+            outer.set_task_chain(task_chain.name)
+            task_mgr.add(outer)
+            outers.append(outer)
+
+        task_chain.wait_for_tasks()
+    finally:
+        task_chain.stop_threads()
+
+    for i, outer in enumerate(outers):
+        assert outer.done()
+        assert outer.result() == i
 
 
 def test_coro_await_external():
@@ -798,3 +1106,600 @@ def test_await_future_result_cleanup():
     del future # this should break the last strong reference to the future
 
     assert future_result_ref() is None, "TestObject was not cleaned up!"
+
+
+def test_coro_cancel_then_await():
+    # A coro that is cancelled while it is running gets the CancelledError at
+    # the next await, and the future it tried to wait on is cancelled.
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_coro_cancel_then_await")
+
+    fut = core.AsyncFuture()
+    caught = []
+
+    async def coro_main():
+        assert task.cancel()
+        try:
+            await fut
+        except CancelledError:
+            caught.append(True)
+            raise
+
+    task = core.PythonTask(coro_main(), 'coro_main')
+    task.set_task_chain(task_chain.name)
+    task_mgr.add(task)
+
+    for i in range(3):
+        task_chain.poll()
+
+    assert caught == [True]
+    assert fut.cancelled()
+    assert task.done()
+    assert task.cancelled()
+
+
+def test_coro_cancel_passed_on_once():
+    # Every call to cancel() is passed on to the awaited future exactly once,
+    # whether the task was already waiting on it or not.
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_coro_cancel_passed_on_once")
+
+    class ResistantFuture(core.AsyncFuture):
+        num_cancels = 0
+
+        def cancel(self):
+            self.num_cancels += 1
+            return False
+
+    fut = ResistantFuture()
+
+    async def coro_main():
+        assert task.cancel()
+        try:
+            await fut
+        except CancelledError:
+            pass
+        return 42
+
+    task = core.PythonTask(coro_main(), 'coro_main')
+    task.set_task_chain(task_chain.name)
+    task_mgr.add(task)
+
+    # Cancelled before it started waiting.
+    for i in range(3):
+        task_chain.poll()
+    assert fut.num_cancels == 1
+    assert task.state == core.AsyncTask.S_awaiting
+
+    # Cancelled while it was waiting.
+    assert task.cancel()
+    assert fut.num_cancels == 2
+    for i in range(3):
+        task_chain.poll()
+    assert fut.num_cancels == 2
+    assert task.state == core.AsyncTask.S_awaiting
+
+    # The future ignored it both times, so the task gets the CancelledError
+    # only once the future is done.
+    fut.set_result(None)
+    for i in range(3):
+        task_chain.poll()
+    assert fut.num_cancels == 2
+    assert task.done()
+    assert not task.cancelled()
+    assert task.result() == 42
+
+
+def test_task_stale_wake():
+    # A task that died while it was on a future's list of waiting tasks, and
+    # that was added again afterwards, should not be bothered when that
+    # future is eventually done.
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_task_stale_wake")
+
+    fut1 = core.AsyncFuture()
+    fut2 = core.AsyncFuture()
+    steps = []
+
+    def task_main(task):
+        assert task.remove()
+        yield fut1
+        steps.append('resumed')
+        yield fut2
+        steps.append('fut2')
+        return task.done
+
+    task = core.PythonTask(task_main, 'task_main')
+    task.set_task_chain(task_chain.name)
+    task_mgr.add(task)
+
+    task_chain.poll()
+    assert not task.is_alive()
+    assert not steps
+
+    # Adding it back makes it pick up where it left off, and wait on fut2.
+    task_mgr.add(task)
+    for i in range(3):
+        task_chain.poll()
+    assert steps == ['resumed']
+    assert task.state == core.AsyncTask.S_awaiting
+
+    # It is no longer waiting on this one.
+    fut1.set_result(None)
+    for i in range(3):
+        task_chain.poll()
+    assert steps == ['resumed']
+    assert task.state == core.AsyncTask.S_awaiting
+
+    fut2.set_result(None)
+    for i in range(3):
+        task_chain.poll()
+    assert steps == ['resumed', 'fut2']
+    assert not task.is_alive()
+
+
+def test_coro_remove_then_future_done():
+    # A coro that was removed should not be brought back to life by a future
+    # that it had been waiting on.
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_coro_remove_then_future_done")
+
+    fut = core.AsyncFuture()
+    resumed = []
+
+    async def coro_main():
+        assert task.remove()
+        await fut
+        resumed.append(True)
+
+    task = core.PythonTask(coro_main(), 'coro_main')
+    task.set_task_chain(task_chain.name)
+    task_mgr.add(task)
+
+    task_chain.poll()
+    assert not task.is_alive()
+    assert task.cancelled()
+
+    fut.set_result(None)
+    for i in range(3):
+        task_chain.poll()
+
+    assert not resumed
+    assert not task.is_alive()
+    assert task.get_manager() is None
+
+
+def test_coro_await_self():
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_coro_await_self")
+
+    async def coro_main():
+        with pytest.raises(RuntimeError):
+            await task
+        return 42
+
+    task = core.PythonTask(coro_main(), 'coro_main')
+    task.set_task_chain(task_chain.name)
+    task_mgr.add(task)
+
+    for i in range(3):
+        task_chain.poll()
+
+    assert task.done()
+    assert task.result() == 42
+
+
+def test_coro_yield_self():
+    # Same as above, but with a generator that yields the task directly.
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_coro_yield_self")
+
+    def coro_main():
+        with pytest.raises(RuntimeError):
+            yield task
+        # It should still be able to yield other things afterwards.
+        yield
+        return 42
+
+    task = core.PythonTask(coro_main(), 'coro_main')
+    task.set_task_chain(task_chain.name)
+    task_mgr.add(task)
+
+    for i in range(3):
+        task_chain.poll()
+
+    assert task.done()
+    assert task.result() == 42
+
+
+def test_coro_yield_self_uncaught():
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_coro_yield_self_uncaught")
+
+    def coro_main():
+        yield task
+
+    task = core.PythonTask(coro_main(), 'coro_main')
+    task.set_task_chain(task_chain.name)
+    task_mgr.add(task)
+
+    for i in range(3):
+        task_chain.poll()
+
+    assert task.done()
+    assert not task.cancelled()
+    with pytest.raises(RuntimeError):
+        task.result()
+
+
+def test_coro_await_in_sequence():
+    # A coro that is part of a sequence can't be woken up by a future, but it
+    # should still get there.
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_coro_await_in_sequence")
+
+    fut = core.AsyncFuture()
+    steps = []
+
+    async def coro_main():
+        steps.append('before')
+        assert await fut == 'result'
+        steps.append('after')
+
+    def task_main(task):
+        steps.append('next')
+        return task.done
+
+    seq = core.AsyncTaskSequence('seq')
+    seq.add_task(core.PythonTask(coro_main(), 'coro_main'))
+    seq.add_task(core.PythonTask(task_main, 'task_main'))
+    seq.set_task_chain(task_chain.name)
+    task_mgr.add(seq)
+
+    for i in range(3):
+        task_chain.poll()
+    assert steps == ['before']
+    assert seq.is_alive()
+
+    fut.set_result('result')
+    for i in range(5):
+        task_chain.poll()
+
+    assert steps == ['before', 'after', 'next']
+    assert seq.done()
+    assert not seq.cancelled()
+
+
+def test_task_cancel_then_block():
+    # A task that was cancelled while running may still block on a future
+    # afterwards, and that future is not cancelled on its account.
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_task_cancel_then_block")
+
+    fut = core.AsyncFuture()
+    done_fut = core.AsyncFuture()
+    done_fut.set_result('done')
+    results = []
+
+    def task_main(task):
+        assert task.cancel()
+        results.append(done_fut.result())
+        with pytest.raises(TimeoutError):
+            fut.result(0.001)
+        results.append('timeout')
+        return task.cont
+
+    task = core.PythonTask(task_main, 'task_main')
+    task.set_task_chain(task_chain.name)
+    task_mgr.add(task)
+    task_chain.poll()
+
+    assert results == ['done', 'timeout']
+    assert not fut.done()
+    assert task.done()
+    assert task.cancelled()
+
+
+def test_task_cancel_then_readd():
+    # A task that is cancelled while running, but that is added back before it
+    # returns, should not still be considered cancelled the next time it runs.
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_task_cancel_then_readd")
+
+    fut = core.AsyncFuture()
+    runs = []
+
+    def task_main(task):
+        runs.append(len(runs))
+        if len(runs) == 1:
+            assert task.cancel()
+            task_mgr.add(task)
+        elif len(runs) == 3:
+            with pytest.raises(TimeoutError):
+                fut.result(0.001)
+        return task.cont
+
+    task = core.PythonTask(task_main, 'task_main')
+    task.set_task_chain(task_chain.name)
+    task_mgr.add(task)
+
+    for i in range(5):
+        task_chain.poll()
+
+    assert len(runs) == 5
+    assert not fut.done()
+    assert task.is_alive()
+    task.remove()
+
+
+def test_task_rename_upon_birth_death():
+    # Renaming a task is allowed at any time, including when it is not (yet,
+    # or any longer) on the name index of the task manager.
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_task_rename_upon_birth_death")
+
+    class Owner:
+        def _addTask(self, task):
+            assert task_mgr.find_task('rename_initial') is None
+            task.name = 'rename_born'
+
+        def _clearTask(self, task):
+            pass
+
+    def upon_death(task):
+        assert task_mgr.find_task('rename_born') is None
+        task.name = 'rename_dead'
+
+    def task_main(task):
+        assert task_mgr.find_task('rename_born') == task
+        return task.done
+
+    task = core.PythonTask(task_main, 'rename_initial')
+    task.set_task_chain(task_chain.name)
+    task.set_owner(Owner())
+    task.set_upon_death(upon_death)
+    task_mgr.add(task)
+
+    assert task.name == 'rename_born'
+    assert task_mgr.find_task('rename_initial') is None
+    assert task_mgr.find_task('rename_born') == task
+
+    task_chain.poll()
+
+    assert task.done()
+    assert task.name == 'rename_dead'
+    assert task_mgr.find_task('rename_born') is None
+    assert task_mgr.find_task('rename_dead') is None
+
+
+def test_task_manager_cleanup_awaiting():
+    # Cleaning up the task manager should also get rid of tasks that are
+    # waiting on a future, and they should stay gone when it is done.
+    task_mgr = core.AsyncTaskManager("test_task_manager_cleanup_awaiting")
+
+    fut = core.AsyncFuture()
+    resumed = []
+
+    async def inner_main():
+        await fut
+        resumed.append('inner')
+
+    async def outer_main():
+        await inner
+        resumed.append('outer')
+
+    async def polling_main():
+        await MockFuture()
+        resumed.append('polling')
+
+    inner = core.PythonTask(inner_main(), 'inner_main')
+    outer = core.PythonTask(outer_main(), 'outer_main')
+    polling = core.PythonTask(polling_main(), 'polling_main')
+    task_mgr.add(inner)
+    task_mgr.add(outer)
+    task_mgr.add(polling)
+
+    task_mgr.poll()
+    assert inner.state == core.AsyncTask.S_awaiting
+    assert outer.state == core.AsyncTask.S_awaiting
+    assert polling.state == core.AsyncTask.S_active
+    assert task_mgr.get_num_tasks() == 3
+
+    task_mgr.cleanup()
+
+    assert task_mgr.get_num_tasks() == 0
+    for task in (inner, outer, polling):
+        assert not task.is_alive()
+        assert task.get_manager() is None
+        assert task.done()
+        assert task.cancelled()
+
+    # The future completing should not have any effect on them now.
+    fut.set_result(None)
+    task_mgr.poll()
+
+    assert not resumed
+    for task in (inner, outer, polling):
+        assert not task.is_alive()
+        assert task.get_manager() is None
+
+
+def test_task_manager_cleanup_done_callback():
+    # If a task is cancelled by cleanup(), its done callbacks belong to the same
+    # task manager, so they are cancelled as well.  In particular, they should
+    # not be scheduled on the global task manager instead.
+    task_mgr = core.AsyncTaskManager("test_task_manager_cleanup_done_callback")
+    global_mgr = core.AsyncTaskManager.get_global_ptr()
+
+    async def coro_main():
+        await core.AsyncFuture()
+
+    task = core.PythonTask(coro_main(), 'coro_main')
+    task_mgr.add(task)
+    task_mgr.poll()
+
+    calls = []
+    task.add_done_callback(calls.append)
+
+    num_global_tasks = global_mgr.get_num_tasks()
+    task_mgr.cleanup()
+    assert task.cancelled()
+    assert task_mgr.get_num_tasks() == 0
+    assert global_mgr.get_num_tasks() == num_global_tasks
+
+    task_mgr.poll()
+    global_mgr.poll()
+    assert not calls
+
+
+@pytest.mark.skipif(not core.Thread.is_threading_supported(),
+                    reason="Threading support disabled")
+@pytest.mark.parametrize('blocking', (False, True))
+def test_task_cancel_threaded(blocking):
+    # Cancel tasks from other threads at the same time as the futures that
+    # they are waiting on are being completed.  Every task should end up done
+    # one way or the other, with none left waiting forever.
+    import random
+    import threading
+
+    task_mgr = core.AsyncTaskManager.get_global_ptr()
+    task_chain = task_mgr.make_task_chain("test_task_cancel_threaded")
+    task_chain.set_num_threads(4)
+
+    rng = random.Random(blocking)
+    tasks = []
+    futs = []
+
+    async def coro_main(futs, catch):
+        for fut in futs:
+            try:
+                await fut
+            except CancelledError:
+                if not catch:
+                    raise
+        return 'done'
+
+    def task_main(futs, task):
+        for fut in futs:
+            fut.result()
+        return task.done
+
+    try:
+        for i in range(100):
+            task_futs = [core.AsyncFuture() for j in range(3)]
+            futs.extend(task_futs)
+            if blocking:
+                task = core.PythonTask(task_main, 'task_main')
+                task.set_args((task_futs,), True)
+            else:
+                catch = (rng.random() < 0.3)
+                task = core.PythonTask(coro_main(task_futs, catch), 'coro_main')
+            task.set_task_chain(task_chain.name)
+            task_mgr.add(task)
+            tasks.append(task)
+
+        def complete(futs):
+            for fut in futs:
+                if not fut.done():
+                    fut.set_result(None)
+                time.sleep(0)
+
+        def cancel(tasks):
+            for task in tasks:
+                task.cancel()
+                time.sleep(0)
+
+        threads = []
+        threads.append(threading.Thread(target=complete, args=(rng.sample(futs, len(futs)),)))
+        for i in range(2):
+            threads.append(threading.Thread(target=cancel, args=(rng.sample(tasks, len(tasks) // 2),)))
+
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        for task in tasks:
+            task.wait(10.0)
+
+        assert [task for task in tasks if not task.done()] == []
+        for fut in futs:
+            assert fut.done()
+            if blocking:
+                # Only awaiting a future passes on the cancellation.
+                assert not fut.cancelled()
+
+    finally:
+        for fut in futs:
+            if not fut.done():
+                fut.cancel()
+        task_chain.stop_threads()
+
+
+@pytest.mark.parametrize('how', ('task', 'manager', 'collection', 'name'))
+def test_task_remove_awaiting(how):
+    # A task that is waiting on a future is not on any of the run queues, but
+    # it should still be possible to find it and to remove it.
+    task_mgr = core.AsyncTaskManager("test_task_remove_awaiting")
+
+    fut = core.AsyncFuture()
+    resumed = []
+    deaths = []
+
+    async def coro_main():
+        try:
+            await fut
+        finally:
+            resumed.append(True)
+
+    task = core.PythonTask(coro_main(), 'coro_main')
+    task.set_upon_death(lambda task: deaths.append(task))
+    task_mgr.add(task)
+    task_mgr.poll()
+    assert task.state == core.AsyncTask.S_awaiting
+    assert task.is_alive()
+
+    # It is listed, though it counts as neither active nor sleeping.
+    assert task_mgr.has_task(task)
+    assert task_mgr.get_num_tasks() == 1
+    assert list(task_mgr.get_tasks()) == [task]
+    assert list(task_mgr.find_task_chain('default').get_tasks()) == [task]
+    assert list(task_mgr.get_active_tasks()) == []
+    assert list(task_mgr.get_sleeping_tasks()) == []
+
+    stream = core.StringStream()
+    task_mgr.write(stream)
+    assert b'coro_main' in stream.data
+
+    if how == 'task':
+        assert task.remove()
+    elif how == 'manager':
+        assert task_mgr.remove(task)
+    elif how == 'collection':
+        assert task_mgr.remove(task_mgr.get_tasks()) == 1
+    elif how == 'name':
+        assert task_mgr.remove(task_mgr.find_tasks('coro_main')) == 1
+
+    assert task.state == core.AsyncTask.S_inactive
+    assert not task.is_alive()
+    assert task.done()
+    assert task.cancelled()
+    assert deaths == [task]
+    assert not task_mgr.has_task(task)
+    assert task_mgr.get_num_tasks() == 0
+    assert list(task_mgr.get_tasks()) == []
+    assert task_mgr.find_task('coro_main') is None
+
+    # There is nothing left to remove.
+    assert not task.remove()
+
+    # The future is left alone, and no longer wakes up the task.
+    assert not fut.done()
+    assert not resumed
+    fut.set_result(None)
+    for i in range(3):
+        task_mgr.poll()
+    assert not resumed
+    assert not task.is_alive()
+    assert deaths == [task]
+    assert task_mgr.get_num_tasks() == 0
