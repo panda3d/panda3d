@@ -16,6 +16,19 @@
 #include "spirv_test_utils.h"
 #include "catch_amalgamated.hpp"
 
+/**
+ * Returns true if there is still an access chain with the given result id.
+ */
+static bool
+has_access_chain(InstructionStream &stream, uint32_t id) {
+  for (Instruction op : stream) {
+    if (op.opcode == spv::OpAccessChain && op.args[1] == id) {
+      return true;
+    }
+  }
+  return false;
+}
+
 TEST_CASE("SpirVHoistStructResourcesPass moves resources out of structs", "[shaderpipeline]") {
   // struct S { sampler2D tex; float f; }; uniform S s;  main() loads both.
   SpirVModule module = make_module();
@@ -67,18 +80,11 @@ TEST_CASE("SpirVHoistStructResourcesPass moves resources out of structs", "[shad
   Id hoisted_var = hoisted.second;
   CHECK(has_variable(result, hoisted_var));
 
-  // The access chain to the sampler member was rebased onto the new variable,
-  // with the struct member index dropped.
-  bool found_chain = false;
-  for (Instruction op : result) {
-    if (op.opcode == spv::OpAccessChain && op.args[1] == id_chain_tex) {
-      found_chain = true;
-      CHECK(op.args[2] == hoisted_var);
-      CHECK(op.nargs == 3);
-    }
-  }
-  CHECK(found_chain);
-  CHECK(find_load_pointer(result, id_sampled_image) == id_chain_tex);
+  // The access chain to the sampler member would have no indices left, so it
+  // was removed, and the sampler is loaded straight from the new variable.
+  CHECK(!has_access_chain(result, id_chain_tex));
+  CHECK(has_access_chain(result, id_chain_f));
+  CHECK(find_load_pointer(result, id_sampled_image) == hoisted_var);
 
   // The struct itself remains, with only the float member.
   const ShaderType *result_type = transformer.get_module().resolve_type(id_struct);
@@ -131,7 +137,7 @@ TEST_CASE("SpirVHoistStructResourcesPass empties structs with only resources", "
 
   InstructionStream result = transformer.get_result();
 
-  // The sampler was hoisted, and the chain rebased onto the new variable.
+  // The sampler was hoisted, and is now loaded straight from the new variable.
   REQUIRE(pass._hoisted_vars.size() == 1);
   const auto &hoisted = *pass._hoisted_vars.begin();
   CHECK(hoisted.first._var_id == id_var);
@@ -141,16 +147,8 @@ TEST_CASE("SpirVHoistStructResourcesPass empties structs with only resources", "
   Id hoisted_var = hoisted.second;
   CHECK(has_variable(result, hoisted_var));
 
-  bool found_chain = false;
-  for (Instruction op : result) {
-    if (op.opcode == spv::OpAccessChain && op.args[1] == id_chain) {
-      found_chain = true;
-      CHECK(op.args[2] == hoisted_var);
-      CHECK(op.nargs == 3);
-    }
-  }
-  CHECK(found_chain);
-  CHECK(find_load_pointer(result, id_sampled_image) == id_chain);
+  CHECK(!has_access_chain(result, id_chain));
+  CHECK(find_load_pointer(result, id_sampled_image) == hoisted_var);
 
   // The struct declaration remains, but with no members left.
   REQUIRE(count_op(result, spv::OpTypeStruct) == 1);
@@ -215,7 +213,8 @@ TEST_CASE("SpirVHoistStructResourcesPass removes structs with only resources", "
   CHECK(count_op(result, spv::OpTypePointer) == 1);
   CHECK(find_op(result, spv::OpTypePointer).args[0] == id_ptr_uc_image);
 
-  CHECK(find_load_pointer(result, id_sampled_image) == id_chain);
+  CHECK(!has_access_chain(result, id_chain));
+  CHECK(find_load_pointer(result, id_sampled_image) == hoisted_var);
 }
 
 TEST_CASE("SpirVHoistStructResourcesPass keeps emptied structs as members", "[shaderpipeline]") {
@@ -300,13 +299,12 @@ TEST_CASE("SpirVHoistStructResourcesPass keeps emptied structs as members", "[sh
       REQUIRE(op.nargs == 4);
       CHECK(op.args[3] == id_const_1);
     }
-    if (op.opcode == spv::OpAccessChain && op.args[1] == id_chain_t) {
-      // The sampler chain was rebased onto the hoisted variable.
-      CHECK(op.args[2] == hoisted_var);
-      CHECK(op.nargs == 3);
-    }
   }
   CHECK(found_chain_f);
+
+  // The sampler is loaded straight from the hoisted variable.
+  CHECK(!has_access_chain(result, id_chain_t));
+  CHECK(find_load_pointer(result, module.define_type(sampler_type)) == hoisted_var);
 
   // The resolved type reflects the emptied inner struct.
   const ShaderType::Struct *outer_type =
@@ -317,4 +315,140 @@ TEST_CASE("SpirVHoistStructResourcesPass keeps emptied structs as members", "[sh
   REQUIRE(inner_type != nullptr);
   CHECK(inner_type->get_num_members() == 0);
   CHECK(outer_type->get_member(1).type == ShaderType::FLOAT);
+}
+
+TEST_CASE("SpirVHoistStructResourcesPass leaves no access chains without indices", "[shaderpipeline]") {
+  // struct Inner { float f; sampler2D t; }; struct Outer { Inner i; };
+  // uniform Outer o; uniform Outer a[2];
+  // main() reaches the samplers through a chain to the Inner struct, and also
+  // passes the Inner struct and the sampler itself to functions.
+  SpirVModule module = make_module();
+  const ShaderType *sampler_type = ShaderType::register_type(
+    ShaderType::SampledImage(Texture::TT_2d_texture, ShaderType::ST_float));
+
+  ShaderType::Struct inner_def_builder;
+  inner_def_builder.add_member(ShaderType::FLOAT, "f");
+  inner_def_builder.add_member(sampler_type, "t");
+  const ShaderType *inner_type = ShaderType::register_type(std::move(inner_def_builder));
+
+  ShaderType::Struct outer_def_builder;
+  outer_def_builder.add_member(inner_type, "i");
+  const ShaderType *outer_type = ShaderType::register_type(std::move(outer_def_builder));
+  const ShaderType *array_type = ShaderType::register_type(ShaderType::Array(outer_type, 2));
+
+  Id id_sampled_image = module.define_type(sampler_type);
+  Id id_ptr_sampler = module.define_pointer_type(sampler_type, spv::StorageClassUniformConstant);
+  Id id_ptr_inner = module.define_pointer_type(inner_type, spv::StorageClassUniformConstant);
+
+  Id id_var_o = module.define_variable(outer_type, spv::StorageClassUniformConstant);
+  module.set_name(id_var_o, "o");
+  Id id_var_a = module.define_variable(array_type, spv::StorageClassUniformConstant);
+  module.set_name(id_var_a, "a");
+
+  Id id_const_0 = module.define_int_constant(0);
+  Id id_const_1 = module.define_int_constant(1);
+
+  Id id_func_sampler, id_func_inner;
+  {
+    SpirVBuilder builder = module.make_function(nullptr, {id_ptr_sampler});
+    id_func_sampler = builder.get_current_function_id();
+    builder.op_load(module.find_function(id_func_sampler)->parameters[0]);
+    builder.op_return();
+  }
+  {
+    SpirVBuilder builder = module.make_function(nullptr, {id_ptr_inner});
+    id_func_inner = builder.get_current_function_id();
+    Id id_param = module.find_function(id_func_inner)->parameters[0];
+    builder.op_load(builder.op_access_chain(id_param, {id_const_1}));
+    builder.op_return();
+  }
+
+  Id id_void = module.get_type_id(module.find_function(id_func_sampler)->type_id);
+  Id id_chain_i, id_chain_t, id_chain_a, id_chain_at;
+  {
+    SpirVBuilder builder = make_entry_point(module);
+    id_chain_i = builder.op_access_chain(id_var_o, {id_const_0});
+    module.set_name(id_chain_i, "inner");
+    id_chain_t = builder.op_access_chain(id_chain_i, {id_const_1});
+    builder.op_load(id_chain_t);
+    builder.insert(spv::OpFunctionCall, {id_void, module.allocate_id(), id_func_sampler, id_chain_t});
+    builder.insert(spv::OpFunctionCall, {id_void, module.allocate_id(), id_func_inner, id_chain_i});
+
+    id_chain_a = builder.op_access_chain(id_var_a, {id_const_1, id_const_0});
+    id_chain_at = builder.op_access_chain(id_chain_a, {id_const_1});
+    builder.op_load(id_chain_at);
+    builder.op_return();
+  }
+
+  InstructionStream stream = module.emit();
+  REQUIRE(stream.validate());
+
+  SpirVTransformer transformer(stream);
+  SpirVHoistStructResourcesPass pass(false);
+  transformer.run(pass);
+  CHECK(transformer.get_module().validate());
+
+  InstructionStream result = transformer.get_result();
+  for (Instruction op : result) {
+    if (op.opcode == spv::OpAccessChain) {
+      CHECK(op.nargs > 3);
+    }
+  }
+
+  // Only variables and parameters are reported as being hoisted from; not the
+  // intermediate access chains, which could otherwise claim a variable's name.
+  CHECK(pass._hoisted_vars.size() == 3);
+  Id hoisted_o, hoisted_a;
+  for (const auto &item : pass._hoisted_vars) {
+    if (item.first._var_id == id_var_o) {
+      hoisted_o = item.second;
+    }
+    else if (item.first._var_id == id_var_a) {
+      hoisted_a = item.second;
+    }
+  }
+  REQUIRE(hoisted_o != 0);
+  REQUIRE(hoisted_a != 0);
+  CHECK(transformer.get_module().get_name(hoisted_o) == "o_m0_m1");
+  CHECK(transformer.get_module().get_name(hoisted_a) == "a_m0_m1");
+
+  CHECK(!has_access_chain(result, id_chain_t));
+  CHECK(!has_access_chain(result, id_chain_at));
+
+  // Both calls receive the hoisted variable itself.
+  int num_calls = 0;
+  for (Instruction op : result) {
+    if (op.opcode == spv::OpFunctionCall) {
+      ++num_calls;
+      if (op.args[2] == id_func_sampler) {
+        REQUIRE(op.nargs == 4);
+        CHECK(op.args[3] == hoisted_o);
+      } else {
+        REQUIRE(op.nargs == 5);
+        CHECK(op.args[3] == id_chain_i);
+        CHECK(op.args[4] == hoisted_o);
+      }
+    }
+  }
+  CHECK(num_calls == 2);
+
+  // The array index is still needed to select from the hoisted sampler array,
+  // and the final load uses that chain directly.
+  uint32_t array_chain = 0;
+  for (Instruction op : result) {
+    if (op.opcode == spv::OpAccessChain && op.args[2] == hoisted_a) {
+      REQUIRE(op.nargs == 4);
+      CHECK(op.args[3] == id_const_1);
+      array_chain = op.args[1];
+    }
+  }
+  REQUIRE(array_chain != 0);
+  bool found_load = false;
+  for (Instruction op : result) {
+    if (op.opcode == spv::OpLoad && op.args[0] == id_sampled_image &&
+        op.args[2] == array_chain) {
+      found_load = true;
+    }
+  }
+  CHECK(found_load);
 }
