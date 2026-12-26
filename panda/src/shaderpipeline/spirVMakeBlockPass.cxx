@@ -57,6 +57,10 @@ run(SpirVModule &module) {
     }
   }
 
+  // Pointers derived from the old variables, which now point into the block.
+  // Anything derived from these in turn must take on the new storage class.
+  pset<Id> block_pointers;
+
   // Rewrite all accesses to the old variables into accesses to the block.
   for (Function &function : module.modify_functions()) {
     SpirVInstructionCursor cursor(module, function);
@@ -76,6 +80,7 @@ run(SpirVModule &module) {
             chain_id = builder.op_access_chain(_block_var_id, {constant_id});
           });
           cursor->args[arg_index] = chain_id;
+          block_pointers.insert(chain_id);
         }
       };
 
@@ -97,6 +102,15 @@ run(SpirVModule &module) {
 
             // The result type changed; make the id index follow.
             module.record_result(op, function.id);
+            block_pointers.insert(Id(op.args[1]));
+          }
+          else if (op.args.size() >= 3 && block_pointers.count(Id(op.args[2]))) {
+            // This is based on another pointer into the block, so the indices
+            // are already right, but the storage class must match the base.
+            op.args[0] = module.define_pointer_type(
+              module.resolve_type(Id(op.args[0])), _storage_class);
+            module.record_result(op, function.id);
+            block_pointers.insert(Id(op.args[1]));
           }
         }
         break;
@@ -113,6 +127,17 @@ run(SpirVModule &module) {
       case spv::OpPtrDiff:
         replace_arg(3);
         replace_arg(2);
+        break;
+
+      case spv::OpCopyObject:
+        replace_arg(2);
+        if (block_pointers.count(Id(cursor->args[2]))) {
+          // The copy must have the exact same type as the original.
+          Instruction &op = *cursor;
+          op.args[0] = module.get_type_id(Id(op.args[2]));
+          module.record_result(op, function.id);
+          block_pointers.insert(Id(op.args[1]));
+        }
         break;
 
       case spv::OpLoad:
@@ -136,7 +161,6 @@ run(SpirVModule &module) {
       case spv::OpAtomicFMaxEXT:
       case spv::OpAtomicFAddEXT:
       case spv::OpImageTexelPointer:
-      case spv::OpCopyObject:
       case spv::OpExpectKHR:
       case spv::OpBitcast:
       case spv::OpCopyLogical:

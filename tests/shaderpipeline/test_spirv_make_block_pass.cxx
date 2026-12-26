@@ -63,3 +63,78 @@ TEST_CASE("SpirVMakeBlockPass gathers variables into a block", "[shaderpipeline]
   // Each load now goes through an access chain into the block.
   CHECK(count_op(result, spv::OpAccessChain) == 2);
 }
+
+TEST_CASE("SpirVMakeBlockPass handles pointers derived from other pointers", "[shaderpipeline]") {
+  // uniform vec4 a[3];  main() loads a[1][2] through two access chains, and
+  // again through copies of the pointers.
+  SpirVModule module = make_module();
+  const ShaderType *vec4_type =
+    ShaderType::register_type(ShaderType::Vector(ShaderType::ST_float, 4));
+  const ShaderType *array_type =
+    ShaderType::register_type(ShaderType::Array(vec4_type, 3));
+
+  Id id_var = module.define_variable(array_type, spv::StorageClassUniformConstant);
+  module.set_name(id_var, "a");
+  Id id_const_1 = module.define_int_constant(1);
+  Id id_const_2 = module.define_int_constant(2);
+
+  Id id_outer, id_inner, id_var_copy, id_copy_outer, id_outer_copy, id_copy_inner;
+  {
+    SpirVBuilder builder = make_entry_point(module, spv::ExecutionModelFragment);
+    auto copy_pointer = [&](Id id) {
+      Id copy_id = module.allocate_id();
+      builder.insert(spv::OpCopyObject, {module.get_type_id(id), copy_id, id});
+      return copy_id;
+    };
+
+    id_outer = builder.op_access_chain(id_var, {id_const_1});
+    id_inner = builder.op_access_chain(id_outer, {id_const_2});
+    builder.op_load(id_inner);
+
+    // Copy of the variable itself.
+    id_var_copy = copy_pointer(id_var);
+    id_copy_outer = builder.op_access_chain(id_var_copy, {id_const_1});
+    builder.op_load(id_copy_outer);
+
+    // Copy of an access chain.
+    id_outer_copy = copy_pointer(id_outer);
+    id_copy_inner = builder.op_access_chain(id_outer_copy, {id_const_2});
+    builder.op_load(id_copy_inner);
+    builder.op_return();
+  }
+
+  InstructionStream stream = module.emit();
+  REQUIRE(stream.validate());
+
+  ShaderType::Struct struct_type;
+  struct_type.add_member(array_type, "a");
+  const ShaderType::Struct *block_type =
+    ShaderType::register_type(std::move(struct_type));
+
+  SpirVTransformer transformer(stream);
+  SpirVMakeBlockPass pass(block_type, {id_var}, spv::StorageClassUniform, 1, 2);
+  transformer.run(pass);
+
+  const SpirVModule &out_module = transformer.get_module();
+  CHECK(out_module.validate());
+
+  for (Id id : {id_outer, id_inner, id_var_copy, id_copy_outer, id_outer_copy, id_copy_inner}) {
+    CHECK(out_module.get_storage_class(out_module.get_type_id(id)) == spv::StorageClassUniform);
+  }
+
+  // Only the chain directly based on the variable gained a member index.
+  InstructionStream result = transformer.get_result();
+  for (Instruction op : result) {
+    if (op.opcode == spv::OpAccessChain) {
+      if (op.args[1] == id_outer) {
+        CHECK(op.args[2] == pass._block_var_id);
+        CHECK(op.nargs == 5);
+      }
+      else if (op.args[1] == id_inner) {
+        CHECK(op.args[2] == id_outer);
+        REQUIRE(op.nargs == 4);
+        CHECK(op.args[3] == id_const_2);
+      }
+    }
+  }
+}
