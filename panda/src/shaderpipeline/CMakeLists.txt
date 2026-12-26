@@ -5,6 +5,7 @@ set(P3SHADERPIPELINE_HEADERS
   shaderModuleGlsl.h
   shaderModuleSpirV.h shaderModuleSpirV.I
   spirVBuilder.h spirVBuilder.I
+  spirVConvertBoolToIntPass.h
   spirVDebugOutputPass.h spirVDebugOutputPass.I
   spirVEmulateTextureQueriesPass.h
   spirVFlattenStructPass.h
@@ -29,6 +30,7 @@ set(P3SHADERPIPELINE_SOURCES
   shaderModuleGlsl.cxx
   shaderModuleSpirV.cxx
   spirVBuilder.cxx
+  spirVConvertBoolToIntPass.cxx
   spirVEmulateTextureQueriesPass.cxx
   spirVDebugOutputPass.cxx
   spirVFlattenStructPass.cxx
