@@ -491,7 +491,8 @@ process_function(SpirVModule &module, Function &function) {
               } else {
                 new_args.push_back(op.args[ai]);
               }
-              access_chain.append((uint32_t)new_index);
+              // The hoisted pointers are keyed by the original indices.
+              access_chain.append(index);
 
               parent_id = get_original_member_type_id(module, parent_id, index);
             }

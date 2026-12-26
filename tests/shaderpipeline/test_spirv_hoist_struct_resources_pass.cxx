@@ -452,3 +452,72 @@ TEST_CASE("SpirVHoistStructResourcesPass leaves no access chains without indices
   }
   CHECK(found_load);
 }
+
+TEST_CASE("SpirVHoistStructResourcesPass handles renumbered nested structs", "[shaderpipeline]") {
+  // struct Inner { float f; sampler2D t; };
+  // struct Outer { sampler2D s; Inner i; }; uniform Outer o;
+  // Hoisting s renumbers i from member 1 to member 0.  main() accesses the
+  // members of i through a separate access chain to i.
+  SpirVModule module = make_module();
+  const ShaderType *sampler_type = ShaderType::register_type(
+    ShaderType::SampledImage(Texture::TT_2d_texture, ShaderType::ST_float));
+
+  ShaderType::Struct inner_def_builder;
+  inner_def_builder.add_member(ShaderType::FLOAT, "f");
+  inner_def_builder.add_member(sampler_type, "t");
+  const ShaderType *inner_type = ShaderType::register_type(std::move(inner_def_builder));
+
+  ShaderType::Struct outer_def_builder;
+  outer_def_builder.add_member(sampler_type, "s");
+  outer_def_builder.add_member(inner_type, "i");
+  const ShaderType *outer_type = ShaderType::register_type(std::move(outer_def_builder));
+
+  Id id_float = module.define_type(ShaderType::FLOAT);
+  Id id_sampled_image = module.define_type(sampler_type);
+  Id id_var = module.define_variable(outer_type, spv::StorageClassUniformConstant);
+  module.set_name(id_var, "o");
+
+  Id id_const_0 = module.define_int_constant(0);
+  Id id_const_1 = module.define_int_constant(1);
+
+  Id id_chain_i, id_chain_f;
+  {
+    SpirVBuilder builder = make_entry_point(module);
+    id_chain_i = builder.op_access_chain(id_var, {id_const_1});
+    builder.op_load(builder.op_access_chain(id_chain_i, {id_const_1}));
+    id_chain_f = builder.op_access_chain(id_chain_i, {id_const_0});
+    builder.op_load(id_chain_f);
+    builder.op_return();
+  }
+
+  InstructionStream stream = module.emit();
+  REQUIRE(stream.validate());
+
+  SpirVTransformer transformer(stream);
+  SpirVHoistStructResourcesPass pass(false);
+  transformer.run(pass);
+  const SpirVModule &out_module = transformer.get_module();
+  CHECK(out_module.validate());
+
+  // Both samplers are hoisted, under their original member indices.
+  CHECK(pass._hoisted_vars.size() == 2);
+  Id hoisted_s = out_module.find_named("o_m0");
+  Id hoisted_t = out_module.find_named("o_m1_m1");
+  REQUIRE(hoisted_s != 0);
+  REQUIRE(hoisted_t != 0);
+
+  // The load is of o.i.t, not of o.s.
+  InstructionStream result = transformer.get_result();
+  CHECK(find_load_pointer(result, id_sampled_image) == hoisted_t);
+  CHECK(find_load_pointer(result, id_float) == id_chain_f);
+
+  // The chain to o.i now uses the new member index.
+  REQUIRE(has_access_chain(result, id_chain_i));
+  for (Instruction op : result) {
+    if (op.opcode == spv::OpAccessChain && op.args[1] == id_chain_i) {
+      CHECK(op.args[2] == id_var);
+      REQUIRE(op.nargs == 4);
+      CHECK(out_module.resolve_constant(Id(op.args[3])) == 0);
+    }
+  }
+}
