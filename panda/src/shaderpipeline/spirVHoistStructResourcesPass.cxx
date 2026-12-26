@@ -62,6 +62,45 @@ get_original_member_type_id(SpirVModule &module, Id struct_id, uint32_t index) c
 }
 
 /**
+ * Returns the pointer that replaces the hoisted resource that the given access
+ * chain (consisting only of struct members) used to lead to, or 0 if there is
+ * none.
+ */
+SpirVId SpirVHoistStructResourcesPass::
+find_hoisted_pointer(const AccessChain &access_chain) const {
+  auto it = _hoisted_vars.find(access_chain);
+  if (it != _hoisted_vars.end()) {
+    return it->second;
+  }
+  it = _hoisted_pointers.find(access_chain);
+  if (it != _hoisted_pointers.end()) {
+    return it->second;
+  }
+  return Id();
+}
+
+/**
+ * Replaces any operands of the given instruction that refer to an access chain
+ * that was removed for having no indices left.
+ */
+void SpirVHoistStructResourcesPass::
+resolve_aliases(const SpirVModule &module, Instruction &op) const {
+  if (_aliases.empty()) {
+    return;
+  }
+  small_vector<uint16_t, 8> id_operands;
+  bool known = module.get_instruction_id_operands(op, id_operands);
+  for (uint16_t arg_index : id_operands) {
+    auto it = _aliases.find(Id(op.args[arg_index]));
+    if (it != _aliases.end()) {
+      // If we don't know the operand layout, this could also be a literal.
+      nassertv(known);
+      op.args[arg_index] = it->second;
+    }
+  }
+}
+
+/**
  * Walks the declarations section (in declaration order, so that a type is
  * processed before its users), collecting the types to hoist, rewriting the
  * affected struct, function type and variable declarations, and creating the
@@ -330,6 +369,9 @@ process_function(SpirVModule &module, Function &function) {
 
   SpirVInstructionCursor cursor(module, function);
   while (cursor.next()) {
+    // Definitions precede their uses, so any alias is already known here.
+    resolve_aliases(module, *cursor);
+
     switch (cursor->opcode) {
     case spv::OpAccessChain:
     case spv::OpInBoundsAccessChain:
@@ -388,9 +430,18 @@ process_function(SpirVModule &module, Function &function) {
             break;
           }
 
-          auto hit = _hoisted_vars.find(access_chain);
-          nassertv(hit != _hoisted_vars.end());
-          Id new_var_id = hit->second;
+          Id new_var_id = find_hoisted_pointer(access_chain);
+          nassertv(new_var_id != 0);
+
+          if (new_args.size() == 3) {
+            // There are no array indices, so this would be an access chain
+            // without indices.  Remove it and use the variable directly.
+            Id result_id(op.args[1]);
+            _aliases[result_id] = new_var_id;
+            _deleted.insert(result_id);
+            cursor.detach();
+            break;
+          }
 
           // Change the access chain to remove the struct member indices, and
           // the base id to our variable.
@@ -440,7 +491,8 @@ process_function(SpirVModule &module, Function &function) {
               } else {
                 new_args.push_back(op.args[ai]);
               }
-              access_chain.append((uint32_t)new_index);
+              // The hoisted pointers are keyed by the original indices.
+              access_chain.append(index);
 
               parent_id = get_original_member_type_id(module, parent_id, index);
             }
@@ -468,9 +520,17 @@ process_function(SpirVModule &module, Function &function) {
                 AccessChain full(access_chain);
                 full.extend(pair.second);
 
-                auto hit = _hoisted_vars.find(full);
-                nassertv(hit != _hoisted_vars.end());
-                Id hoisted_var_id = hit->second;
+                Id hoisted_var_id = find_hoisted_pointer(full);
+                nassertv(hoisted_var_id != 0);
+
+                AccessChain new_access_chain(pair.second);
+                new_access_chain._var_id = orig_chain_id;
+
+                if (hoisted_new_args.size() == 3) {
+                  // No array indices, so just refer to the variable directly.
+                  _hoisted_pointers[std::move(new_access_chain)] = hoisted_var_id;
+                  continue;
+                }
 
                 Id hoisted_type_ptr_id = module.define_pointer_type(pair.first, spv::StorageClassUniformConstant);
                 nassertv(hoisted_type_ptr_id != 0);
@@ -481,9 +541,7 @@ process_function(SpirVModule &module, Function &function) {
                 hoisted_new_args[2] = hoisted_var_id;
                 builder.insert(spv::OpAccessChain, hoisted_new_args.data(), hoisted_new_args.size());
 
-                AccessChain new_access_chain(pair.second);
-                new_access_chain._var_id = orig_chain_id;
-                _hoisted_vars[std::move(new_access_chain)] = id;
+                _hoisted_pointers[std::move(new_access_chain)] = id;
               }
             });
           }
@@ -516,9 +574,9 @@ process_function(SpirVModule &module, Function &function) {
               AccessChain access_chain(pair.second);
               access_chain._var_id = arg;
 
-              auto hit = _hoisted_vars.find(access_chain);
-              nassertv(hit != _hoisted_vars.end());
-              new_args.push_back(hit->second);
+              Id hoisted_id = find_hoisted_pointer(access_chain);
+              nassertv(hoisted_id != 0);
+              new_args.push_back(hoisted_id);
             }
           }
         }

@@ -37,6 +37,8 @@ private:
   }
 
   Id get_original_member_type_id(SpirVModule &module, Id struct_id, uint32_t index) const;
+  Id find_hoisted_pointer(const AccessChain &access_chain) const;
+  void resolve_aliases(const SpirVModule &module, Instruction &op) const;
 
   // Remove structs that became empty due to only containing resources.
   const bool _remove_empty_structs;
@@ -69,6 +71,15 @@ private:
   // type that the wrapped additional variables should have.
   pmap<Id, pvector<std::pair<const ShaderType *, AccessChain> > > _affected_types;
   pset<Id> _affected_pointer_types;
+
+  // Like _hoisted_vars, but prefixed by the result of an access chain pointing
+  // to an affected struct, rather than by a variable or parameter.  Maps to
+  // the equivalent pointer into the hoisted variable (or the variable itself).
+  pmap<AccessChain, Id> _hoisted_pointers;
+
+  // Results of access chains that had no indices left after hoisting, which
+  // have been removed, mapped to the pointer that should be used instead.
+  pmap<Id, Id> _aliases;
 
 public:
   // For each access chain consisting only of struct members
