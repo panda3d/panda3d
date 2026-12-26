@@ -33,6 +33,69 @@ extern struct Dtool_PyTypedObject Dtool_AsyncFuture;
 extern struct Dtool_PyTypedObject Dtool_PythonTask;
 #endif
 
+#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
+// PythonTask references released on a thread that did not hold the GIL.
+// PythonTask::unref() cannot simply take the GIL: it may run on a task chain
+// thread that holds the AsyncTaskManager lock, while the GIL's owner is
+// waiting on that same lock.  Instead, the references are stored here and
+// released by the next PythonTask that runs holding the GIL, or by the main
+// thread when it next gets around to it, whichever is first.
+static Mutex deferred_unref_lock("PythonTask::deferred_unref");
+static pvector<const PythonTask *> deferred_unrefs;
+static bool deferred_unref_scheduled = false;
+
+/**
+ * Releases any references stored by defer_unref().  Assumes the GIL is held.
+ */
+static void
+do_deferred_unrefs() {
+  pvector<const PythonTask *> tasks;
+  {
+    MutexHolder holder(deferred_unref_lock);
+    tasks.swap(deferred_unrefs);
+  }
+  for (const PythonTask *task : tasks) {
+    unref_delete(task);
+  }
+}
+
+/**
+ * Called by Python in the main thread, with the GIL held, some time after
+ * defer_unref() was called.
+ */
+static int
+deferred_unref_callback(void *) {
+  {
+    MutexHolder holder(deferred_unref_lock);
+    deferred_unref_scheduled = false;
+  }
+  do_deferred_unrefs();
+  return 0;
+}
+
+/**
+ * Schedules the indicated reference to be released by a thread that is
+ * holding the GIL.  May be called without the GIL.
+ */
+static void
+defer_unref(const PythonTask *task) {
+  bool schedule;
+  {
+    MutexHolder holder(deferred_unref_lock);
+    deferred_unrefs.push_back(task);
+    schedule = !deferred_unref_scheduled;
+    deferred_unref_scheduled = true;
+  }
+
+  // Python only has a small queue for these, so schedule a single call for
+  // the whole list.  If it is full, we simply try again next time.
+  if (schedule && Py_AddPendingCall(&deferred_unref_callback, nullptr) != 0) {
+    MutexHolder holder(deferred_unref_lock);
+    deferred_unref_scheduled = false;
+  }
+}
+#endif  // HAVE_THREADS && !SIMPLE_THREADS
+
 /**
  *
  */
@@ -80,7 +143,7 @@ PythonTask(PyObject *func_or_coro, std::string name) :
 }
 
 /**
- *
+ * Assumes the GIL is held, which unref() makes sure of.
  */
 PythonTask::
 ~PythonTask() {
@@ -410,10 +473,37 @@ __clear__() {
 }
 
 /**
+ * Releases a reference to the task.  This may be called by any thread, with or
+ * without the GIL, and regardless of which locks are being held.
  *
+ * Without the GIL, the reference is only released right away if at least two
+ * others remain.  Otherwise, it is handed off to a thread that does hold the
+ * GIL.  This means that the reference count only ever drops to 1 or 0, and the
+ * task is only ever destructed, with the GIL held.
  */
 bool PythonTask::
 unref() const {
+#if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
+  if (!PyGILState_Check()) {
+    // In most cases, there are enough other references that we don't need to
+    // look at the Python wrapper or destroy the task, so we don't need the GIL.
+    if (unref_if_above(2)) {
+      return true;
+    }
+
+    // The last reference may be dropped by any thread, in particular by a
+    // task chain thread at the end of AsyncTaskChain::service_one_task(),
+    // which holds the manager lock.  Blocking on the GIL there can deadlock
+    // against a thread that holds the GIL and is waiting on the manager lock.
+    if (Py_IsInitialized()) {
+      defer_unref(this);
+    }
+    // Otherwise, the interpreter has already been finalized; too late to
+    // release Python references.  Leak them.
+    return true;
+  }
+#endif
+
   if (!AsyncTask::unref()) {
     // It was cleaned up by the Python garbage collector.
     return false;
@@ -421,10 +511,7 @@ unref() const {
 
   // If the last reference to the object is the one being held by Python,
   // check whether the Python wrapper itself is also at a refcount of 1.
-  bool result = true;
   if (get_ref_count() == 1) {
-    PyGILState_STATE gstate = PyGILState_Ensure();
-
     // Check whether we have a Python wrapper.  This is not the case if the
     // object has been created by C++ and never been exposed to Python code.
     PyObject *self = __self__;
@@ -441,13 +528,12 @@ unref() const {
           Py_DECREF(self);
 
           // Let the caller destroy the object.
-          result = false;
+          return false;
         }
       }
     }
-    PyGILState_Release(gstate);
   }
-  return result;
+  return true;
 }
 
 /**
@@ -565,6 +651,10 @@ do_task() {
   // Use PyGILState to protect this asynchronous call.
   PyGILState_STATE gstate;
   gstate = PyGILState_Ensure();
+
+  // Also release any references left over from threads that dropped them
+  // without holding the GIL; see unref().
+  do_deferred_unrefs();
 #endif
 
   DoneStatus result = do_python_task();
