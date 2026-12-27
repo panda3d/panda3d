@@ -314,6 +314,8 @@ def test_task_raise_cancelled():
         task.remove()
 
 
+@pytest.mark.skipif(not core.Thread.is_threading_supported(),
+                    reason="Threading support disabled")
 def test_task_cancel_waiting():
     # A coroutine that is blocking on result() in a threaded task chain gets a
     # CancelledError if that future is cancelled, which cancels the task if it
