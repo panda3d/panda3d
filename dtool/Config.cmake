@@ -606,12 +606,6 @@ option(HAVE_IMG "Enable support for loading IMG images." ON)
 option(HAVE_SOFTIMAGE_PIC "Enable support for loading SOFTIMAGE PIC images." ON)
 option(HAVE_BMP "Enable support for loading BMP images." ON)
 option(HAVE_PNM "Enable support for loading PNM images." ON)
-option(HAVE_SGI_RGB "" ON)
-option(HAVE_TGA "" ON)
-option(HAVE_IMG "" ON)
-option(HAVE_SOFTIMAGE_PIC "" ON)
-option(HAVE_BMP "" ON)
-option(HAVE_PNM "" ON)
 
 # How to invoke bison and flex.  Panda takes advantage of some
 # bison/flex features, and therefore specifically requires bison and
