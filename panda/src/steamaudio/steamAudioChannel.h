@@ -36,11 +36,12 @@ class EXPCL_STEAM_AUDIO SteamAudioChannel : public TypedReferenceCount {
 PUBLISHED:
   SteamAudioChannel(SteamAudioProcessor* pros, std::string source = "");
   ~SteamAudioChannel();
+  SteamAudioChannel(const SteamAudioChannel& copy);
 
   void clear_buffer();
 
   void buffer_audio(MovieAudioCursor& cursor, bool autoClear = true, int silenceOffset = 0);
-  bool downMix(SteamAudioChannel& source);
+  bool mix_channel(SteamAudioChannel& source);
 
   //Tools to avoid popping when a sound is removed
   void fade_out(MovieAudioCursor& cursor, int fadeOut_duration = 512);

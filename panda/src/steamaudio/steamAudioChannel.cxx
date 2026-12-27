@@ -63,6 +63,23 @@ SteamAudioChannel::
 }
 
 /**
+* Creates a copy of an existing buffer.
+* Note that it is more efficient and customizable to
+* call mix_channel() after clear_buffer()
+* if you need a channel with a copy of the internal buffer.
+**/
+SteamAudioChannel::
+SteamAudioChannel(const SteamAudioChannel& copy) :
+SteamAudioChannel(copy._pros.p(), copy._source)
+{
+  for (unsigned int i = 0; i < _pros->_frame_size; i++) {
+    //delete *b1->buffer.data[i];
+    _buffer.data[0][i] = copy._buffer.data[0][i];
+    _buffer.data[1][i] = copy._buffer.data[1][i];
+  }
+}
+
+/**
 *
 **/
 void SteamAudioChannel::
@@ -174,7 +191,7 @@ buffer_audio(MovieAudioCursor& cursor, bool autoClear, int silenceOffset) {
 * 
 **/
 bool SteamAudioChannel::
-downMix(SteamAudioChannel& source) {
+mix_channel(SteamAudioChannel& source) {
   if (source._pros != _pros) {
     return false;
   }
