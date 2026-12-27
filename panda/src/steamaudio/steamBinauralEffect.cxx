@@ -45,21 +45,9 @@ SteamBinauralEffect(SteamAudioProcessor* pros) :
 
   _spatial_blend = 1.0f;
 
-  //Construct the HRTF
-  IPLHRTFSettings hrtfSettings{};
-  hrtfSettings.type = IPL_HRTFTYPE_DEFAULT;
-  hrtfSettings.volume = 1.0;
-
-  IPLerror hrtfCreated = iplHRTFCreate(SteamAudioProcessor::_steamContext, &(_pros->_audio_settings), &hrtfSettings, &_hrtf);
-
-  if (hrtfCreated != IPL_STATUS_SUCCESS) {
-    steamaudio_cat.error() << "hrtf was not created successfuly!" << std::endl;
-  }
-  assert(_hrtf != nullptr);
-
   //Construct the binaural effect
   IPLBinauralEffectSettings effectSettings{};
-  effectSettings.hrtf = _hrtf;
+  effectSettings.hrtf = _pros->_hrtf;
 
   _effect = nullptr;
   IPLerror effectCreated = iplBinauralEffectCreate(SteamAudioProcessor::_steamContext, &(_pros->_audio_settings), &effectSettings, &_effect);
@@ -182,7 +170,7 @@ apply_effect(SteamAudioChannel& channel) {
     params.direction = IPLVector3{ _direction.get_x(), _direction.get_z(), -_direction.get_y() };//Steam Audio uses a different coordinate system
   }
 
-  params.hrtf = _hrtf;
+  params.hrtf = _pros->_hrtf;
   params.interpolation = IPL_HRTFINTERPOLATION_NEAREST;
 
   params.spatialBlend = _spatial_blend;

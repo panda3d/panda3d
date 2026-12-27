@@ -17,6 +17,7 @@
 #include "steamAudioEffect.h"
 #include "steamDirectEffect.h"
 #include "steamBinauralEffect.h"
+#include "steamReflectionEffect.h"
 #include "steamAudioSceneNode.h"
 #include "steamAudioChannel.h"
 

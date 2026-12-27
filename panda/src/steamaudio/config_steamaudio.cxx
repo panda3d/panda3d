@@ -17,6 +17,7 @@
 #include "steamAudioEffect.h"
 #include "steamDirectEffect.h"
 #include "steamBinauralEffect.h"
+#include "steamReflectionEffect.h"
 
 #include "steamAudioSceneNode.h"
 
@@ -55,6 +56,7 @@ init_libsteamaudio() {
   SteamAudioEffect::init_type();
   SteamDirectEffect::init_type();
   SteamBinauralEffect::init_type();
+  SteamReflectionEffect::init_type();
 
   SteamAudioSceneNode::init_type();
   SteamAudioSceneNode::register_with_read_factory();

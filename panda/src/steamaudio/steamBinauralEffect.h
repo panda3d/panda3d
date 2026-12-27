@@ -56,7 +56,6 @@ protected:
   //TODO:: allow this class to use a scene to run spatial simulations.
 
 private:
-  IPLHRTF _hrtf;//head relative transfer function
   IPLBinauralEffect _effect;
 
 public:

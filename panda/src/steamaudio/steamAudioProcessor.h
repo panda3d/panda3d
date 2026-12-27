@@ -38,6 +38,7 @@ class UserDataAudio;
 class SteamAudioEffect;
 class SteamDirectEffect;
 class SteamBinauralEffect;
+class SteamReflectionEffect;
 
 class SteamAudioSceneNode;
 
@@ -80,6 +81,7 @@ protected:
   friend class SteamAudioEffect;
   friend class SteamDirectEffect;
   friend class SteamBinauralEffect;
+  friend class SteamReflectionEffect;
 
   friend class SteamAudioSceneNode;
 
@@ -98,6 +100,9 @@ protected:
   void sa_coordinate_transform(float x1, float y1, float z1, IPLVector3& vals);
 
   IPLAudioSettings _audio_settings;
+
+  //Used both for the processor's ambisonics binaural effect, and for SteamBinauralEffect
+  IPLHRTF _hrtf;//head relative transfer function
 
   //sources/simulation
   class source_properties {

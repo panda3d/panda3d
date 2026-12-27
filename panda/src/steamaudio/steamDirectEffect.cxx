@@ -257,7 +257,7 @@ get_distance_attenuation() {
 }
 
 /**
-*Mannualy sets the ammount of distance attenuation.
+*Manually sets the ammount of distance attenuation.
 **/
 void SteamDirectEffect::
 set_distance_attenuation_amount(float val) {

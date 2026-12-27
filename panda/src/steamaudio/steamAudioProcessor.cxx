@@ -76,13 +76,26 @@ SteamAudioProcessor() :
   }
 
   //create simulator
+  //This is not my favorite code that I've written. In hindsight, I should have considered making a SteamAudioSimulationParameters class where parameters could be set before construction.
+  //(This is also ugly. but the simulation will simply not run and not throw an error if these aren't defined so *oh well.*)
+  //Either way, there are so many parameters to be set here it would be unbelivably ugly to include all this in a constructor.
+  //At least there's one advantage to not having *any* constructor parameters yet.
+  //If a parameter class is added later, we can have a static default instance of that. Then a constructor that doesn't accept parameters can just call the other constructor,
+  //passing in the static default. And voila, no code will be nessicarily depricated.
+  // 
+  //TODO::Determine if maxDuration needs to be preserved and accessible to effects. see SteamReflectionEffect's constructor.
   _simulation_settings = IPLSimulationSettings{};
-  _simulation_settings.flags = IPLSimulationFlags(IPL_SIMULATIONFLAGS_DIRECT | IPL_SIMULATIONFLAGS_REFLECTIONS | IPL_SIMULATIONFLAGS_PATHING);
+  _simulation_settings.flags = IPLSimulationFlags(IPL_SIMULATIONFLAGS_DIRECT | IPL_SIMULATIONFLAGS_REFLECTIONS);// | IPL_SIMULATIONFLAGS_PATHING//TODO::Add this flag in when pathing support is added.
   _simulation_settings.sceneType = IPL_SCENETYPE_DEFAULT;//This actually refers to the raytracer we use. TODO:: If support for hardware ray-tracing is added,
   //detect the best option, and set it here.
   _simulation_settings.reflectionType = IPL_REFLECTIONEFFECTTYPE_HYBRID;//TODO:: This is a strong contender for a configurable feature.
   _simulation_settings.maxNumOcclusionSamples = 1;//TODO:: another strong candidate for configuration.
-  _simulation_settings.maxNumRays = 10;//Is this too many? too few? I have no idea.
+  _simulation_settings.maxNumRays = 4096;//Is this too many? too few? I have no idea.
+  _simulation_settings.numDiffuseSamples = 32;
+  _simulation_settings.maxDuration = 2.0f;
+  _simulation_settings.maxOrder = 1;
+  _simulation_settings.maxNumSources = 16;
+  _simulation_settings.numThreads = 1;//TODO:: Multiple threads would be nice, but I'm not sure it should be enabled by default?
 
   _simulation_settings.samplingRate = _sample_rate;
   _simulation_settings.frameSize = _frame_size;
@@ -95,6 +108,19 @@ SteamAudioProcessor() :
   }
 
   _listener.initialize(_simulator);
+
+  //Create HRTF
+  IPLHRTFSettings hrtfSettings{};
+  hrtfSettings.type = IPL_HRTFTYPE_DEFAULT;
+  hrtfSettings.volume = 1.0;
+
+  _hrtf = nullptr;
+  IPLerror hrtfCreated = iplHRTFCreate(_steamContext, &_audio_settings, &hrtfSettings, &_hrtf);
+
+  if (hrtfCreated != IPL_STATUS_SUCCESS) {
+    steamaudio_cat.error() << "hrtf was not created successfuly!" << std::endl;
+  }
+  assert(_hrtf != nullptr);
 }
 
 SteamAudioProcessor::
@@ -108,6 +134,9 @@ SteamAudioProcessor::
   iplSimulatorRelease(&_simulator);
   //iplContextRelease(&_steamContext);//TODO:: if there actually is a situation where we want to destroy the context,
   //add a function to do it there.
+
+  iplHRTFRelease(&_hrtf);
+  iplAmbisonicsBinauralEffectRelease(&_ambisonicsBinauralEffect);
 }
 
 /**
@@ -124,6 +153,17 @@ sa_coordinate_transform(float x1, float y1, float z1, IPLVector3& vals) {
 //sources
 /**
 * Adds a source to this Processor's internal list.
+* SteamAudioChannels will reference a particular source_name, coorisponding to the name entered into this function.
+*
+* This is an abstraction around more complex code for creating, updating, and removing sources from steam audio.
+* However, Sources will still need to know what effects you intend to simulate.
+* Therefore, please call SteamAudioEffect.apply_source_render_flags(channel) after configuring the effect to set these flags.
+*
+* Steam Audio has a maximum number of sources that may be simulated at any given time. In the future, this may become configurable.
+* In the mean time however, this maximum is hard-coded to 16 sources.
+* More sources may exist, however they will not be simultaniously simulated.
+* NOTE: Sources will not be simulated for reflections or pathing if their respective render flags are not set-
+* This means more than 16 sources will be simulated, just only for the effects that they are set for.
 **/
 bool SteamAudioProcessor::
 make_source(std::string source_name) {
@@ -264,6 +304,8 @@ force_simulator_commit() {
 /**
 * Runs a simulation based on the passed scene,
 * and saves the output.
+*
+* !It is reccomended to run this in a seperate thread!
 * 
 * Note that the duration of one frame is not tied to the application framerate;
 * it is instead an abstract number of samples. This number of samples / the sample rate determines how often you should
@@ -318,7 +360,12 @@ run_simulation(SteamAudioSceneNode& scene, const NodePath& root) {
   //TODO:: Allow for configuration of shared inputs. see: https://valvesoftware.github.io/steam-audio/doc/capi/simulation.html#_CPPv425IPLSimulationSharedInputs
   IPLSimulationSharedInputs sharedInputs{};
   sharedInputs.listener = _listener.inputs.source;
-  iplSimulatorSetSharedInputs(_simulator, IPLSimulationFlags(IPL_SIMULATIONFLAGS_DIRECT | IPL_SIMULATIONFLAGS_REFLECTIONS | IPL_SIMULATIONFLAGS_PATHING), &sharedInputs);
+  sharedInputs.numRays = 4096;
+  sharedInputs.numBounces = 16;
+  sharedInputs.duration = 2.0f;
+  sharedInputs.order = 1;
+  sharedInputs.irradianceMinDistance = 1.0f;
+  iplSimulatorSetSharedInputs(_simulator, IPLSimulationFlags(IPL_SIMULATIONFLAGS_DIRECT | IPL_SIMULATIONFLAGS_REFLECTIONS), &sharedInputs);//| IPL_SIMULATIONFLAGS_PATHING//TODO::Again, add pathing later
 
   //Commit the simulator
   iplSimulatorCommit(_simulator);
@@ -327,6 +374,7 @@ run_simulation(SteamAudioSceneNode& scene, const NodePath& root) {
   
   //run simulation
   iplSimulatorRunDirect(_simulator);
+  iplSimulatorRunReflections(_simulator);
   //Todo:: add other simulator calls
 
   //grab outputs for each source
