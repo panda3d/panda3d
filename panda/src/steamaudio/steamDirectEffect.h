@@ -30,7 +30,8 @@ PUBLISHED:
   ~SteamDirectEffect();
 
   virtual void apply_source_render_flags(SteamAudioChannel& channel);
-  virtual void apply_effect(SteamAudioChannel& channel);
+  virtual bool apply_effect(SteamAudioChannel& channel);
+  virtual bool get_tail(SteamAudioChannel& channel);
 
   void set_distance_attenuation(unsigned short state);
   unsigned short get_distance_attenuation();

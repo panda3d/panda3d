@@ -37,7 +37,8 @@ PUBLISHED:
   ~SteamBinauralEffect();
 
   virtual void apply_source_render_flags(SteamAudioChannel& channel);
-  virtual void apply_effect(SteamAudioChannel& channel);
+  virtual bool apply_effect(SteamAudioChannel& channel);
+  virtual bool get_tail(SteamAudioChannel& channel);
 
   void set_binaural_direction(LVector3 direction);
   LVector3 get_binaural_direction();

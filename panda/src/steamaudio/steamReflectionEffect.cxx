@@ -120,10 +120,16 @@ apply_source_render_flags(SteamAudioChannel& channel) {
 
 /**
 * Renders reflections/reverb.
+*
+* Please note that the steam audio api expects mono audio to be passed into this effect.
+* As such, all audio passing through this effect will be down-mixed, causing a loss of detail.
+* This also can invalidate previous application of binaural effects, so consider that in your audio pipeline.
 **/
-void SteamReflectionEffect::
+bool SteamReflectionEffect::
 apply_effect(SteamAudioChannel& channel) {
   nassertv(channel._pros == _pros);
+
+  bool have_tail = false;
 
   ReMutexHolder holder(_lock);
 
@@ -151,7 +157,9 @@ apply_effect(SteamAudioChannel& channel) {
   params.numChannels = 4;
   params.irSize = ciel(2.0f * static_cast<float>(_pros->_sample_rate));
 
-  iplReflectionEffectApply(_effect, &params, &downMixed, &outBuffer);
+  IPLAudioEffectState tailState = iplReflectionEffectApply(_effect, &params, &downMixed, &outBuffer, nullptr);//TODO:: set mixer if we ever use other reflection models
+
+  if (tailState == IPL_AUDIOEFFECTSTATE_TAILREMAINING) { have_tail = true; }
 
   //render the ambisonics buffer down to stereo
   IPLAmbisonicsBinauralEffectParams abeParams{};
@@ -161,7 +169,9 @@ apply_effect(SteamAudioChannel& channel) {
   IPLAudioBuffer renderedBuffer = IPLAudioBuffer{};//TODO:: get proper order if ambisonics rendering becomes configurable.
   iplAudioBufferAllocate(SteamAudioProcessor::_steamContext, 2, _pros->_frame_size, &renderedBuffer);//Create a ambisonics buffer
 
-  iplAmbisonicsBinauralEffectApply(_ambisonicsBinauralEffect, &abeParams, &outBuffer, &renderedBuffer);
+  tailState = iplAmbisonicsBinauralEffectApply(_ambisonicsBinauralEffect, &abeParams, &outBuffer, &renderedBuffer);
+
+  if (tailState == IPL_AUDIOEFFECTSTATE_TAILREMAINING) { have_tail = true; }
 
   for (unsigned int i = 0; i < _pros->_frame_size; i++) {
     //delete *b1->buffer.data[i];
@@ -172,6 +182,64 @@ apply_effect(SteamAudioChannel& channel) {
   iplAudioBufferFree(SteamAudioProcessor::_steamContext, &outBuffer);
   iplAudioBufferFree(SteamAudioProcessor::_steamContext, &downMixed);
   iplAudioBufferFree(SteamAudioProcessor::_steamContext, &renderedBuffer);
+
+  return have_tail;
+}
+
+/**
+* This function is similar to apply_effect, but it ignores input audio and simply overwrites the channel's internal buffer
+* with the remaining tail samples.
+* Therefore, if a previous effect in the chain is still providing tail samples, it would likely be wise to extract that effect's tail
+* and call apply_effect here before getting this effect's tail.
+*
+* Many steam audio effects produce sound that needs to extend beyond the input samples.
+* For instance, a binaural effect will need additional time to produce inpulse-response samples to model how sounds bounce off the ear.
+* Or reflections need aditional time for delayed reverb to play.
+* Therefore, each effect can contain additional tail samples that still need to play, even if input has stopped.
+* This function and apply_effect(channel) will return true if there are tail samples remaining.
+**/
+bool SteamReflectionEffect::
+get_tail(SteamAudioChannel& channel) {
+  if (iplReflectionEffectGetTailSize(_effect) > 0) {
+    bool have_tail = false;
+
+    IPLAudioBuffer outBuffer = IPLAudioBuffer{};//TODO:: get proper order if ambisonics rendering becomes configurable.
+    iplAudioBufferAllocate(SteamAudioProcessor::_steamContext, 4, _pros->_frame_size, &outBuffer);//Create a ambisonics buffer
+
+    IPLAudioEffectState tailState = iplReflectionEffectGetTail(_effect, outBuffer, nullptr);//TODO:: set mixer if we ever use other reflection effect models
+
+    if (tailState == IPL_AUDIOEFFECTSTATE_TAILREMAINING) { have_tail = true; }
+
+    //render the ambisonics buffer down to stereo
+    IPLAmbisonicsBinauralEffectParams abeParams{};
+    abeParams.hrtf = _pros->_hrtf;
+    abeParams.order = 1;//TODO:: get proper order if this becomes configurable.
+
+    IPLAudioBuffer renderedBuffer = IPLAudioBuffer{};//TODO:: get proper order if ambisonics rendering becomes configurable.
+    iplAudioBufferAllocate(SteamAudioProcessor::_steamContext, 2, _pros->_frame_size, &renderedBuffer);//Create a ambisonics buffer
+
+    tailState = iplAmbisonicsBinauralEffectApply(_ambisonicsBinauralEffect, &abeParams, &outBuffer, &renderedBuffer);
+
+    if (tailState == IPL_AUDIOEFFECTSTATE_TAILREMAINING) { have_tail = true; }
+
+    for (unsigned int i = 0; i < _pros->_frame_size; i++) {
+      //delete *b1->buffer.data[i];
+      channel._buffer.data[0][i] = renderedBuffer.data[0][i];
+      channel._buffer.data[1][i] = renderedBuffer.data[1][i];
+    }
+
+    iplAudioBufferFree(SteamAudioProcessor::_steamContext, &outBuffer);
+    iplAudioBufferFree(SteamAudioProcessor::_steamContext, &renderedBuffer);
+
+    return have_tail;
+  }
+  else if (iplAmbisonicsBinauralEffectGetTailSize(_ambisonicsBinauralEffect) > 0) {
+    IPLAudioEffectState tailState = iplAmbisonicsBinauralEffectGetTail(_ambisonicsBinauralEffect, &(channel._buffer));
+
+    if (tailState == IPL_AUDIOEFFECTSTATE_TAILREMAINING) { return true; }
+    else { return false; }
+  }
+  return false;
 }
 
 /**

@@ -31,7 +31,8 @@ PUBLISHED:
   ~SteamAudioEffect();
 
   virtual void apply_source_render_flags(SteamAudioChannel& channel);
-  virtual void apply_effect(SteamAudioChannel& channel);
+  virtual bool apply_effect(SteamAudioChannel& channel);
+  virtual bool get_tail(SteamAudioChannel& channel);
 
   void set_active(bool val);
   bool get_active();

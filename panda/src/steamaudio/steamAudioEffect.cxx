@@ -73,9 +73,34 @@ apply_source_render_flags(SteamAudioChannel& channel) {
 }
 
 /**
-* Does Nothing.
+* Does Nothing in this base class.
+*
+* Many steam audio effects produce sound that needs to extend beyond the input samples.
+* For instance, a binaural effect will need additional time to produce inpulse-response samples to model how sounds bounce off the ear.
+* Or reflections need aditional time for delayed reverb to play.
+* Therefore, each effect can contain additional tail samples that still need to play, even if input has stopped.
+* This function and get_tail(channel) will return true if there are tail samples remaining.
 **/
-void SteamAudioEffect::
+bool SteamAudioEffect::
 apply_effect(SteamAudioChannel& channel) {
+  return true;
+}
 
+/**
+* Does Nothing in this base class.
+*
+* This function is similar to apply_effect, but it ignores input audio and simply overwrites the channel's internal buffer
+* with the remaining tail samples.
+* Therefore, if a previous effect in the chain is still providing samples, it would likely be wise to extract that effect's tail
+* and call apply_effect before getting this effect's tail.
+*
+* Many steam audio effects produce sound that needs to extend beyond the input samples.
+* For instance, a binaural effect will need additional time to produce inpulse-response samples to model how sounds bounce off the ear.
+* Or reflections need aditional time for delayed reverb to play.
+* Therefore, each effect can contain additional tail samples that still need to play, even if input has stopped.
+* This function and apply_effect(channel) will return true if there are tail samples remaining.
+**/
+bool SteamAudioEffect::
+get_tail(SteamAudioChannel& channel) {
+  return true;
 }

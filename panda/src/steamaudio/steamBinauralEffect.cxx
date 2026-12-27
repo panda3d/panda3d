@@ -136,20 +136,6 @@ apply_effect(SteamAudioChannel& channel) {
   IPLAudioBuffer outBuffer = IPLAudioBuffer{};
   iplAudioBufferAllocate(SteamAudioProcessor::_steamContext, 2, _pros->_frame_size, &outBuffer);
 
-  /**
-  * TODO::IPLBinauralEffect supports using a stereo input, but something's going strange and the results are ending up extrememly quiet.
-  * Therefore, We're getting this to work by first downmixing the channel's input audio.
-  * This does mean that some information is lost, so if anyone can get this working properly without the downmix, it's a welcome change.
-  * */
-  IPLAudioBuffer downMixed = IPLAudioBuffer{};
-  iplAudioBufferAllocate(SteamAudioProcessor::_steamContext, 1, _pros->_frame_size, &downMixed);
-  memset(downMixed.data[0], 0.0f, downMixed.numSamples * sizeof(IPLfloat32));
-
-  iplAudioBufferDownmix(SteamAudioProcessor::_steamContext, &(channel._buffer), &downMixed);
-
-  nassertv(outBuffer.numSamples == channel._buffer.numSamples);
-  nassertv(outBuffer.numChannels == 2);
-
   SteamAudioProcessor::source_properties* source = nullptr;
   //Retrieve a pointer to the source
   if (_pros->has_source(channel._source)) {
@@ -177,7 +163,7 @@ apply_effect(SteamAudioChannel& channel) {
 
   params.peakDelays = nullptr;
 
-  iplBinauralEffectApply(_effect, &params, &downMixed, &outBuffer);
+  IPLAudioEffectState tailState = iplBinauralEffectApply(_effect, &params, &(channel._buffer), &outBuffer);
 
   for (unsigned int i = 0; i < _pros->_frame_size; i++) {
     //delete *b1->buffer.data[i];
@@ -186,5 +172,33 @@ apply_effect(SteamAudioChannel& channel) {
   }
 
   iplAudioBufferFree(SteamAudioProcessor::_steamContext, &outBuffer);
-  iplAudioBufferFree(SteamAudioProcessor::_steamContext, &downMixed);
+
+  if (tailState == IPL_AUDIOEFFECTSTATE_TAILREMAINING) {
+    return true;
+  }
+  return false;
+}
+
+/**
+* This function is similar to apply_effect, but it ignores input audio and simply overwrites the channel's internal buffer
+* with the remaining tail samples.
+* Therefore, if a previous effect in the chain is still providing samples, it would likely be wise to extract that effect's tail
+* and call apply_effect before getting this effect's tail.
+*
+* Many steam audio effects produce sound that needs to extend beyond the input samples.
+* For instance, a binaural effect will need additional time to produce inpulse-response samples to model how sounds bounce off the ear.
+* Or reflections need aditional time for delayed reverb to play.
+* Therefore, each effect can contain additional tail samples that still need to play, even if input has stopped.
+* This function and apply_effect(channel) will return true if there are tail samples remaining.
+**/
+bool SteamBinauralEffect::
+get_tail(SteamAudioChannel& channel) {
+  if (iplBinauralEffectGetTailSize(_effect) > 0) {
+    IPLAudioEffectState tailState = iplBinauralEffectGetTail(_effect, &(channel._buffer));
+
+    if (tailState == IPL_AUDIOEFFECTSTATE_TAILREMAINING) {
+      return true;
+    }
+  }
+  return false;
 }

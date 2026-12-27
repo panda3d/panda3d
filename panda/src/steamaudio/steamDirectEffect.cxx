@@ -131,16 +131,13 @@ apply_source_render_flags(SteamAudioChannel& channel) {
 /**
 * Applies this effect to a channel.
 **/
-void SteamDirectEffect::
+bool SteamDirectEffect::
 apply_effect(SteamAudioChannel& channel) {
   nassertv(channel._pros == _pros);
 
   ReMutexHolder holder(_lock);
 
   IPLContext context = SteamAudioProcessor::_steamContext;
-
-  //IPLAudioBuffer outBuffer = IPLAudioBuffer{};
-  //iplAudioBufferAllocate(context, 2, _pros->_frame_size, &outBuffer);
 
   SteamAudioProcessor::source_properties* source = nullptr;
   //Retrieve a pointer to the source
@@ -223,17 +220,38 @@ apply_effect(SteamAudioChannel& channel) {
     }
   }
 
-  iplDirectEffectApply(_effect, &params, &(channel._buffer), &(channel._buffer));//apply effect in-place
-  /**
-  for (unsigned int i = 0; i < _pros->_frame_size; i++) {
-    //delete *b1->buffer.data[i];
-    channel._buffer.data[0][i] = outBuffer.data[0][i];
-    channel._buffer.data[1][i] = outBuffer.data[1][i];
-  }
+  IPLAudioEffectState tailState = iplDirectEffectApply(_effect, &params, &(channel._buffer), &(channel._buffer));//apply effect in-place
 
-  iplAudioBufferFree(SteamAudioProcessor::_steamContext, &outBuffer);
-  **/
+  if (tailState == IPL_AUDIOEFFECTSTATE_TAILREMAINING) {
+    return true;
+  }
+  return false;
 }
+
+/**
+* This function is similar to apply_effect, but it ignores input audio and simply overwrites the channel's internal buffer
+* with the remaining tail samples.
+* Therefore, if a previous effect in the chain is still providing samples, it would likely be wise to extract that effect's tail
+* and call apply_effect before getting this effect's tail.
+*
+* Many steam audio effects produce sound that needs to extend beyond the input samples.
+* For instance, a binaural effect will need additional time to produce inpulse-response samples to model how sounds bounce off the ear.
+* Or reflections need aditional time for delayed reverb to play.
+* Therefore, each effect can contain additional tail samples that still need to play, even if input has stopped.
+* This function and apply_effect(channel) will return true if there are tail samples remaining.
+**/
+bool SteamDirectEffect::
+get_tail(SteamAudioChannel& channel) {
+  if (iplDirectEffectGetTailSize(_effect) > 0) {
+    IPLAudioEffectState tailState = iplDirectEffectGetTail(_effect, &(channel._buffer));
+
+    if (tailState == IPL_AUDIOEFFECTSTATE_TAILREMAINING) {
+      return true;
+    }
+  }
+  return false;
+}
+
 
 //Distance Attenuation
 

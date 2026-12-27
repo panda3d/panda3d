@@ -44,7 +44,8 @@ PUBLISHED:
   ~SteamReflectionEffect();
 
   virtual void apply_source_render_flags(SteamAudioChannel& channel);
-  virtual void apply_effect(SteamAudioChannel& channel);
+  virtual bool apply_effect(SteamAudioChannel& channel);
+  virtual bool get_tail(SteamAudioChannel& channel);
 
   void set_reverb_scale(float band0, float band1, float band2);
   PTA_float get_reverb_scale();

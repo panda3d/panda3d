@@ -47,7 +47,9 @@ SteamAudioChannel(SteamAudioProcessor* pros, std::string source) :
 
   _buffer = IPLAudioBuffer{};
 
-  iplAudioBufferAllocate(SteamAudioProcessor::_steamContext, 2, _pros->_frame_size, &_buffer);
+  iplAudioBufferAllocate(SteamAudioProcessor::_steamContext, 2, _pros->_frame_size, &_buffer);//We always use a stereo buffer for channels.
+  //Enough effects expect stereo output that it is a logical defualt.
+  //Some effects expect a mono input, but we can use steam audio's downmixing functions to work with those.
 
   clear_buffer();//Since all buffered audio is mixed into this, we need to clear out junk data
 }
