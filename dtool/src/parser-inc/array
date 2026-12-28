@@ -1,0 +1,25 @@
+#pragma once
+
+#include <stdtypedefs.h>
+
+namespace std {
+
+template<class T, size_t N>
+class array {
+public:
+  typedef T value_type;
+
+  typedef T *pointer;
+  typedef const T *const_pointer;
+  typedef T &reference;
+  typedef const T &const_reference;
+
+  typedef pointer iterator;
+  typedef const_pointer const_iterator;
+  class reverse_iterator;
+  class const_reverse_iterator;
+  typedef size_t difference_type;
+  typedef size_t size_type;
+};
+
+}
