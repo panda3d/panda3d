@@ -119,6 +119,7 @@ protected:
     friend class SteamAudioEffect;
     friend class SteamDirectEffect;
     friend class SteamBinauralEffect;
+    friend class SteamReflectionEffect;
 
     IPLVector3 sourcePos;
     IPLCoordinateSpace3 sourceCoord;//TODO::Verify that there's actually a reason to keep a duplicate of this information that's

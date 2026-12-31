@@ -133,7 +133,7 @@ apply_source_render_flags(SteamAudioChannel& channel) {
 **/
 bool SteamDirectEffect::
 apply_effect(SteamAudioChannel& channel) {
-  nassertv(channel._pros == _pros);
+  nassertr(channel._pros == _pros, false);
 
   ReMutexHolder holder(_lock);
 

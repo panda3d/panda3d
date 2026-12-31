@@ -10,8 +10,8 @@
  * @author Jackson Sutherland
  */
 
-#ifndef STEAMBINAURALEFFECT_H
-#define STEAMBINAURALEFFECT_H
+#ifndef STEAMREFLECTIONEFFECT_H
+#define STEAMREFLECTIONEFFECT_H
 
 #include "pandabase.h"
 #include "typedObject.h"

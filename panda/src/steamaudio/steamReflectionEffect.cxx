@@ -41,9 +41,9 @@ SteamReflectionEffect::
 SteamReflectionEffect(SteamAudioProcessor* pros) :
   SteamAudioEffect(pros)
 {
-  reverbScale[0] = 1.0f;
-  reverbScale[1] = 1.0f;
-  reverbScale[2] = 1.0f;
+  _reverbScale[0] = 1.0f;
+  _reverbScale[1] = 1.0f;
+  _reverbScale[2] = 1.0f;
 
   _hybridTransitionTime = 0.8f;
 
@@ -54,7 +54,7 @@ SteamReflectionEffect(SteamAudioProcessor* pros) :
   effectSettings.type = IPL_REFLECTIONEFFECTTYPE_HYBRID;//This is currently what we use in SteamAudioProcessor.
   //TODO::when/if the reflection type becomes configurable, we should ensure that reflection effects always match the algorithm of their processor
 
-  effectSettings.irSize = ciel(2.0f * static_cast<float>(_pros->_sample_rate)); // 2.0f (IR duration) * sampling rate
+  effectSettings.irSize = ceil(2.0f * static_cast<float>(_pros->_sample_rate)); // 2.0f (IR duration) * sampling rate
   //TODO::test if steam audio caps the IR duration or refuses to run. This is nessicary to enable deeper customization of simulation parameters.
 
   effectSettings.numChannels = 4; //Reflections are rendered using Ambisonics
@@ -72,7 +72,7 @@ SteamReflectionEffect(SteamAudioProcessor* pros) :
   abeSettings.maxOrder = 1;
 
   _ambisonicsBinauralEffect = nullptr;
-  IPLerror abeCreated = iplAmbisonicsBinauralEffectCreate(_steamContext, &_audio_settings, &abeSettings, &_ambisonicsBinauralEffect);
+  IPLerror abeCreated = iplAmbisonicsBinauralEffectCreate(SteamAudioProcessor::_steamContext, &(_pros->_audio_settings), &abeSettings, &_ambisonicsBinauralEffect);
 
   if (abeCreated != IPL_STATUS_SUCCESS) {
     steamaudio_cat.error() << "ambisonics binaural effect was not created successfuly!" << std::endl;
@@ -84,7 +84,8 @@ SteamReflectionEffect(SteamAudioProcessor* pros) :
 **/
 SteamReflectionEffect::
 ~SteamReflectionEffect() {//TODO:: implement
-
+  iplReflectionEffectRelease(&_effect);
+  iplAmbisonicsBinauralEffectRelease(&_ambisonicsBinauralEffect);
 }
 
 /**
@@ -127,7 +128,7 @@ apply_source_render_flags(SteamAudioChannel& channel) {
 **/
 bool SteamReflectionEffect::
 apply_effect(SteamAudioChannel& channel) {
-  nassertv(channel._pros == _pros);
+  nassertr(channel._pros == _pros, false);
 
   bool have_tail = false;
 
@@ -155,7 +156,7 @@ apply_effect(SteamAudioChannel& channel) {
   IPLReflectionEffectParams params = source->outputs.reflections;
 
   params.numChannels = 4;
-  params.irSize = ciel(2.0f * static_cast<float>(_pros->_sample_rate));
+  params.irSize = ceil(2.0f * static_cast<float>(_pros->_sample_rate));
 
   IPLAudioEffectState tailState = iplReflectionEffectApply(_effect, &params, &downMixed, &outBuffer, nullptr);//TODO:: set mixer if we ever use other reflection models
 
@@ -206,7 +207,7 @@ get_tail(SteamAudioChannel& channel) {
     IPLAudioBuffer outBuffer = IPLAudioBuffer{};//TODO:: get proper order if ambisonics rendering becomes configurable.
     iplAudioBufferAllocate(SteamAudioProcessor::_steamContext, 4, _pros->_frame_size, &outBuffer);//Create a ambisonics buffer
 
-    IPLAudioEffectState tailState = iplReflectionEffectGetTail(_effect, outBuffer, nullptr);//TODO:: set mixer if we ever use other reflection effect models
+    IPLAudioEffectState tailState = iplReflectionEffectGetTail(_effect, &outBuffer, nullptr);//TODO:: set mixer if we ever use other reflection effect models
 
     if (tailState == IPL_AUDIOEFFECTSTATE_TAILREMAINING) { have_tail = true; }
 

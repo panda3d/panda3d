@@ -25,6 +25,7 @@
 class SteamAudioEffect;
 class SteamDirectEffect;
 class SteamBinauralEffect;
+class SteamReflectionEffect;
 
 class EXPCL_STEAM_AUDIO SteamAudioChannel : public TypedReferenceCount {
 
@@ -33,6 +34,7 @@ class EXPCL_STEAM_AUDIO SteamAudioChannel : public TypedReferenceCount {
   friend class SteamAudioEffect;
   friend class SteamDirectEffect;
   friend class SteamBinauralEffect;
+  friend class SteamReflectionEffect;
 PUBLISHED:
   SteamAudioChannel(SteamAudioProcessor* pros, std::string source = "");
   ~SteamAudioChannel();

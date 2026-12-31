@@ -127,9 +127,9 @@ apply_source_render_flags(SteamAudioChannel& channel) {
 /**
 * Spatializes a sound.
 **/
-void SteamBinauralEffect::
+bool SteamBinauralEffect::
 apply_effect(SteamAudioChannel& channel) {
-  nassertv(channel._pros == _pros);
+  nassertr(channel._pros == _pros, false);
 
   ReMutexHolder holder(_lock);
 
@@ -142,7 +142,7 @@ apply_effect(SteamAudioChannel& channel) {
     source = _pros->_sources[channel._source].get();
   }
   else {
-    return;//there is literally no point if we don't have a source
+    return false;//there is literally no point if we don't have a source
   }
 
   //Set binaural parameters

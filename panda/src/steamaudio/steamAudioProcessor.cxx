@@ -136,7 +136,6 @@ SteamAudioProcessor::
   //add a function to do it there.
 
   iplHRTFRelease(&_hrtf);
-  iplAmbisonicsBinauralEffectRelease(&_ambisonicsBinauralEffect);
 }
 
 /**
