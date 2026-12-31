@@ -62,7 +62,7 @@ SteamBinauralEffect(SteamAudioProcessor* pros) :
 **/
 SteamBinauralEffect::
 ~SteamBinauralEffect() {//TODO:: implement
-
+  iplBinauralEffectRelease(&_effect);
 }
 
 /**
@@ -149,7 +149,7 @@ apply_effect(SteamAudioChannel& channel) {
   IPLBinauralEffectParams params{};
 
   if (_directionCalculation) {
-    params.direction = iplCalculateRelativeDirection(SteamAudioProcessor::_steamContext, source->sourcePos, _pros->_listener.sourcePos, _pros->_listener.sourceCoord.ahead, _pros->_listener.sourceCoord.up);
+    params.direction = iplCalculateRelativeDirection(SteamAudioProcessor::_steamContext, source->inputs.source.origin, _pros->_listener.inputs.source.origin, _pros->_listener.inputs.source.ahead, _pros->_listener.inputs.source.up);
     //Todo::Set _direction from the calculated output
   }
   else {

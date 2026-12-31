@@ -151,9 +151,9 @@ apply_effect(SteamAudioChannel& channel) {
   IPLDirectEffectParams params = source->outputs.direct;
   params.flags = IPLDirectEffectFlags{};
 
-  IPLVector3 sourcePosition = source->sourcePos;//Steam audio +y = up, and -z = forward
+  IPLVector3 sourcePosition = source->inputs.source.origin;//Steam audio +y = up, and -z = forward
 
-  IPLVector3 listenerPosition = _pros->_listener.sourcePos;
+  IPLVector3 listenerPosition = _pros->_listener.inputs.source.origin;
 
   switch (_dist_atten) {//Distance Attenuation
   case SAD_USER:

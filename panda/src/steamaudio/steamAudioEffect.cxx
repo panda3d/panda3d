@@ -31,7 +31,6 @@ TypeHandle SteamAudioEffect::_type_handle;
 **/
 SteamAudioEffect::
 SteamAudioEffect(SteamAudioProcessor* pros) :
-  _isActive(true),
   _lock("SteamAudioEffect::_lock")
 {
   _pros = pros;
@@ -43,23 +42,6 @@ SteamAudioEffect(SteamAudioProcessor* pros) :
 SteamAudioEffect::
 ~SteamAudioEffect() {
 
-}
-
-/**
-* If we're not active, we just skip this effect.
-**/
-void SteamAudioEffect::
-set_active(bool val) {
-  ReMutexHolder holder(_lock);
-  _isActive = val;
-}
-
-/**
-*Retrieves the _is_active flag.
-**/
-bool SteamAudioEffect::
-get_active() {
-  return _isActive;
 }
 
 /**

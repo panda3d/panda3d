@@ -34,16 +34,10 @@ PUBLISHED:
   virtual bool apply_effect(SteamAudioChannel& channel);
   virtual bool get_tail(SteamAudioChannel& channel);
 
-  void set_active(bool val);
-  bool get_active();
-
 protected:
-  bool _isActive;
-
   PT(SteamAudioProcessor) _pros;
 
   ReMutex _lock;
-
 
 public:
   static TypeHandle get_class_type() {

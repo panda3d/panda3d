@@ -121,13 +121,6 @@ protected:
     friend class SteamBinauralEffect;
     friend class SteamReflectionEffect;
 
-    IPLVector3 sourcePos;
-    IPLCoordinateSpace3 sourceCoord;//TODO::Verify that there's actually a reason to keep a duplicate of this information that's
-    //already inside inputs. So far, the only real use for this has been preserving transform after resetting source flags,
-    //But even then sourcePos is probably redundant on it's own.
-    //And we could just make a temporary copy of the transform instead of constantly saving it in memory.
-    //For right now though, I want to get everything working first. changing this should be trivial.
-
     IPLSimulationInputs inputs;
     IPLSimulationOutputs outputs;
 

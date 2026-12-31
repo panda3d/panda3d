@@ -200,9 +200,7 @@ void SteamAudioProcessor::
 set_source_transform(std::string source_name, const LVecBase3& pos) {
   ReMutexHolder holder(_lock);
   source_properties* source = _sources[source_name].get();
-  sa_coordinate_transform(pos.get_x(), pos.get_y(), pos.get_z(), source->sourcePos);
-  source->sourceCoord.origin = source->sourcePos;
-  source->inputs.source = source->sourceCoord;
+  sa_coordinate_transform(pos.get_x(), pos.get_y(), pos.get_z(), source->inputs.source.origin);
 
   iplSourceSetInputs(source->source, IPLSimulationFlags(IPL_SIMULATIONFLAGS_DIRECT | IPL_SIMULATIONFLAGS_REFLECTIONS | IPL_SIMULATIONFLAGS_PATHING), &(source->inputs));
 }
@@ -210,9 +208,7 @@ set_source_transform(std::string source_name, const LVecBase3& pos) {
 void SteamAudioProcessor::
 set_listener_transform(const LVecBase3& pos) {
   ReMutexHolder holder(_lock);
-  sa_coordinate_transform(pos.get_x(), pos.get_y(), pos.get_z(), _listener.sourcePos);
-  _listener.sourceCoord.origin = _listener.sourcePos;
-  _listener.inputs.source = _listener.sourceCoord;
+  sa_coordinate_transform(pos.get_x(), pos.get_y(), pos.get_z(), _listener.inputs.source.origin);
 
   iplSourceSetInputs(_listener.source, IPLSimulationFlags(IPL_SIMULATIONFLAGS_DIRECT | IPL_SIMULATIONFLAGS_REFLECTIONS | IPL_SIMULATIONFLAGS_PATHING), &(_listener.inputs));
 }
@@ -227,9 +223,10 @@ set_listener_transform(const LVecBase3& pos) {
 void SteamAudioProcessor::
 clear_source_flags(std::string source_name) {
   if (!has_source(source_name)) { return; }
-  _sources[source_name]->inputs = {};
-  _sources[source_name]->inputs.source = _sources[source_name]->sourceCoord;//Preserve the transform
-  iplSourceSetInputs(_sources[source_name]->source, IPLSimulationFlags(IPL_SIMULATIONFLAGS_DIRECT | IPL_SIMULATIONFLAGS_REFLECTIONS | IPL_SIMULATIONFLAGS_PATHING), &(_sources[source_name]->inputs));
+  IPLSimulationInputs newInputs{};
+  newInputs.source = _sources[source_name]->inputs.source;//Preserve the transform
+  _sources[source_name]->inputs = newInputs;
+  iplSourceSetInputs(_sources[source_name]->source, IPLSimulationFlags(IPL_SIMULATIONFLAGS_DIRECT | IPL_SIMULATIONFLAGS_REFLECTIONS), &(_sources[source_name]->inputs));//| IPL_SIMULATIONFLAGS_PATHING
 }
 
 /**
@@ -402,13 +399,6 @@ SteamAudioProcessor::source_properties::
 source_properties() : source{}, source_invalidated(false), simulatorPointer(nullptr) {
   simulatorPointer = nullptr;
 
-  sourcePos = IPLVector3{ 0.0f,0.0f,0.0f };
-
-  sourceCoord.up = IPLVector3{ 0.0f, 1.0f, 0.0f };
-  sourceCoord.right = IPLVector3{ 1.0f, 0.0f, 0.0f };
-  sourceCoord.ahead = IPLVector3{ 0.0f, 0.0f, -1.0f };//In steam audio, -z is forward
-  sourceCoord.origin = IPLVector3{ 0.0f, 0.0f, 0.0f };
-
   IPLSourceSettings sourceSettings{};
 
   inputs = IPLSimulationInputs{};
@@ -425,13 +415,6 @@ void SteamAudioProcessor::source_properties::
 initialize(IPLSimulator _simulator) {
   simulatorPointer = _simulator;
 
-  sourcePos = IPLVector3{0.0f,0.0f,0.0f};
-
-  sourceCoord.up = IPLVector3{ 0.0f, 1.0f, 0.0f };
-  sourceCoord.right = IPLVector3{ 1.0f, 0.0f, 0.0f };
-  sourceCoord.ahead = IPLVector3{ 0.0f, 0.0f, -1.0f };//In steam audio, -z is forward
-  sourceCoord.origin = IPLVector3{ 0.0f, 0.0f, 0.0f };
-
   //So, we're going to be a bit hacky and set all of IPLSourceSettings's flags to true.
   //This isn't the cleanest and doesn't allow for the end-developer to have full control over the optimisation,
   //But IPLSourceSettings cannot be dynamically changed.
@@ -444,7 +427,10 @@ initialize(IPLSimulator _simulator) {
   inputs = IPLSimulationInputs{};
   outputs = IPLSimulationOutputs{};
   //flags are set when a source is added or modified.
-  inputs.source = sourceCoord;
+  inputs.source.up = IPLVector3{ 0.0f, 1.0f, 0.0f };
+  inputs.source.right = IPLVector3{ 1.0f, 0.0f, 0.0f };
+  inputs.source.ahead = IPLVector3{ 0.0f, 0.0f, -1.0f };//In steam audio, -z is forward
+  inputs.source.origin = IPLVector3{ 0.0f, 0.0f, 0.0f };
 
   iplSourceAdd(source, _simulator);
   iplSimulatorCommit(_simulator);
