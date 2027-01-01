@@ -61,6 +61,12 @@ PUBLISHED:
   void set_source_transform(std::string source_name, const LVecBase3& pos);
   void set_listener_transform(const LVecBase3& pos);
 
+  void set_source_coordinate_space(std::string source_name, const LVecBase3& ahead, const LVecBase3& up, const LVecBase3& right);
+  void set_listener_coordinate_space(const LVecBase3& ahead, const LVecBase3& up, const LVecBase3& right);
+
+  bool set_source_from_nodepath(std::string source_name, const NodePath& root, const NodePath& source);
+  bool set_listener_from_nodepath(const NodePath& root, const NodePath& source);
+
   //Clearing source flags
   void clear_source_flags(std::string source_name);
   void clear_all_source_flags();

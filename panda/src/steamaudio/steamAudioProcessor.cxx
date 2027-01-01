@@ -19,6 +19,7 @@
 #include "userDataAudio.h"
 #include "lmatrix.h"
 #include "coordinateSystem.h"
+#include "luse.h"
 
 #include <vector>
 #include <algorithm>
@@ -167,7 +168,7 @@ sa_coordinate_transform(float x1, float y1, float z1, IPLVector3& vals) {
 bool SteamAudioProcessor::
 make_source(std::string source_name) {
   ReMutexHolder holder(_lock);
-  if ((_sources.count(source_name) < 1) && _sources.max_size() > _sources.size()) {
+  if ((_sources.count(source_name) < 1) && _sources.max_size() > _sources.size() && source_name.size() > 0) {
     _sources.emplace(source_name, std::make_unique<source_properties>(_simulator));
       return true;
   }
@@ -194,12 +195,18 @@ remove_source(std::string source_name) {
 }
 
 /**
-*
+* If no source name is previded, defaults to the listener.
 **/
 void SteamAudioProcessor::
 set_source_transform(std::string source_name, const LVecBase3& pos) {
   ReMutexHolder holder(_lock);
-  source_properties* source = _sources[source_name].get();
+  source_properties* source;
+  if (has_source(source_name)) {
+    source = _sources[source_name].get();
+  }
+  else {
+    source = &(_listener);
+  }
   sa_coordinate_transform(pos.get_x(), pos.get_y(), pos.get_z(), source->inputs.source.origin);
 
   iplSourceSetInputs(source->source, IPLSimulationFlags(IPL_SIMULATIONFLAGS_DIRECT | IPL_SIMULATIONFLAGS_REFLECTIONS | IPL_SIMULATIONFLAGS_PATHING), &(source->inputs));
@@ -207,10 +214,66 @@ set_source_transform(std::string source_name, const LVecBase3& pos) {
 
 void SteamAudioProcessor::
 set_listener_transform(const LVecBase3& pos) {
-  ReMutexHolder holder(_lock);
-  sa_coordinate_transform(pos.get_x(), pos.get_y(), pos.get_z(), _listener.inputs.source.origin);
+  set_source_transform("", pos);
+}
 
-  iplSourceSetInputs(_listener.source, IPLSimulationFlags(IPL_SIMULATIONFLAGS_DIRECT | IPL_SIMULATIONFLAGS_REFLECTIONS | IPL_SIMULATIONFLAGS_PATHING), &(_listener.inputs));
+/**
+* Configures all elements of a source's coordinate space except for the origin.
+* If no source name is previded, defaults to the listener.
+**/
+void SteamAudioProcessor::
+set_source_coordinate_space(std::string source_name, const LVecBase3& ahead, const LVecBase3& up, const LVecBase3& right) {
+  ReMutexHolder holder(_lock);
+  source_properties* source;
+  if (has_source(source_name)) {
+    source = _sources[source_name].get();
+  }
+  else {
+    source = &(_listener);
+  }
+  LVecBase3 normalized = ahead.normalized();
+  sa_coordinate_transform(normalized.get_x(), normalized.get_y(), normalized.get_z(), source->inputs.source.ahead);
+  normalized = up.normalized();
+  sa_coordinate_transform(normalized.get_x(), normalized.get_y(), normalized.get_z(), source->inputs.source.up);
+  normalized = right.normalized();
+  sa_coordinate_transform(normalized.get_x(), normalized.get_y(), normalized.get_z(), source->inputs.source.right);
+}
+
+/**
+*
+**/
+void SteamAudioProcessor::
+set_listener_coordinate_space(const LVecBase3& ahead, const LVecBase3& up, const LVecBase3& right) {
+  set_source_coordinate_space("", ahead, up, right);
+}
+
+/**
+* Sets a source's position and coordinate space from a nodepath, as relative to another nodepath.
+* If the two nodepaths aren't connected, returns false.
+**/
+bool SteamAudioProcessor::
+set_source_from_nodepath(std::string source_name, const NodePath& root, const NodePath& source) {
+  ReMutexHolder holder(_lock);
+  if (source.get_common_ancestor(root).is_empty()) {
+    return false;
+  }
+
+  set_source_transform(source_name, source.get_pos(root));
+
+  LVector3f ahead = root.get_relative_vector(source, LVector3f(0.0f, 1.0f, 0.0f));
+  LVector3f up = root.get_relative_vector(source, LVector3f(0.0f, 0.0f, 1.0f));
+  LVector3f right = root.get_relative_vector(source, LVector3f(1.0f, 0.0f, 0.0f));
+  set_source_coordinate_space(source_name, ahead, up, right);
+
+  return true;
+}
+
+/**
+* Sets the listener's position and coordinate space from a nodepath, as relative to another nodepath.
+**/
+bool SteamAudioProcessor::
+set_listener_from_nodepath(const NodePath& root, const NodePath& source) {
+  return set_source_from_nodepath("", root, source);
 }
 
 /**
