@@ -349,6 +349,35 @@ unref_if_one() const {
 }
 
 /**
+ * Atomically decreases the reference count of this object, but only if it is
+ * currently greater than the given number, which must be at least 1.  This
+ * means that it will never drop below that number as a result of this call.
+ * Do not use this.  This exists only to implement a special case with tasks
+ * that are also referenced by Python.
+ * @return true if the reference count was decremented, false if it was left
+ *         alone, in which case the caller still owns the reference.
+ */
+INLINE bool ReferenceCount::
+unref_if_above(int min_count) const {
+#ifdef _DEBUG
+  nassertr(test_ref_count_integrity(), false);
+  nassertr(min_count >= 1, false);
+#endif
+
+  int ref_count = _ref_count.load(std::memory_order_relaxed);
+  do {
+    if (ref_count <= min_count) {
+      return false;
+    }
+  }
+  while (!_ref_count.compare_exchange_weak(ref_count, ref_count - 1,
+                                           std::memory_order_release,
+                                           std::memory_order_relaxed));
+
+  return true;
+}
+
+/**
  * This global helper function will unref the given ReferenceCount object, and
  * if the reference count reaches zero, automatically delete it.  It can't be
  * a member function because it's usually a bad idea to delete an object from

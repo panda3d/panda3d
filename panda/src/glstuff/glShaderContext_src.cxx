@@ -2573,7 +2573,8 @@ update_shader_vertex_arrays(ShaderContext *prev, bool force) {
     int start, stride, num_values;
     size_t nvarying = _shader->_var_spec.size();
 
-    GLint max_p = 0;
+    // The attribute arrays enabled for this shader.
+    BitMask32 used_attribs;
 
     for (size_t i = 0; i < nvarying; ++i) {
       const Shader::ShaderVarSpec &bind = _shader->_var_spec[i];
@@ -2592,7 +2593,6 @@ update_shader_vertex_arrays(ShaderContext *prev, bool force) {
       }
 
       GLint p = bind._id._seqno;
-      max_p = max(max_p, p + bind._elements);
 
       // Don't apply vertex colors if they are disabled with a ColorAttrib.
       int num_elements, element_stride, divisor;
@@ -2611,6 +2611,7 @@ update_shader_vertex_arrays(ShaderContext *prev, bool force) {
         GLenum type = _glgsg->get_numeric_type(numeric_type);
         for (int i = 0; i < num_elements; ++i) {
           _glgsg->enable_vertex_attrib_array(p);
+          used_attribs.set_bit(p);
 
           if (numeric_type == GeomEnums::NT_packed_dabc) {
             // GL_BGRA is a special accepted value available since OpenGL 3.2.
@@ -2670,10 +2671,12 @@ update_shader_vertex_arrays(ShaderContext *prev, bool force) {
       }
     }
 
-    // Disable attribute arrays we don't use.
-    GLint highest_p = _glgsg->_enabled_vertex_attrib_arrays.get_highest_on_bit() + 1;
-    for (GLint p = max_p; p < highest_p; ++p) {
-      _glgsg->disable_vertex_attrib_array(p);
+    // Disable all attribute arrays we don't use.
+    BitMask32 unused_attribs = _glgsg->_enabled_vertex_attrib_arrays & ~used_attribs;
+    for (int p = 0; p < 32; ++p) {
+      if (unused_attribs.get_bit(p)) {
+        _glgsg->disable_vertex_attrib_array(p);
+      }
     }
   }
 

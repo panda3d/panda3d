@@ -16,6 +16,7 @@
  */
 INLINE GeomVertexColumn::
 GeomVertexColumn() :
+  _component_bytes(0),
   _packer(nullptr)
 {
 }
@@ -36,6 +37,7 @@ GeomVertexColumn(CPT_InternalName name, int num_components,
   _start(start),
   _column_alignment(column_alignment),
   _element_stride(element_stride),
+  _component_bytes(0),
   _packer(nullptr)
 {
   setup();
@@ -54,6 +56,7 @@ GeomVertexColumn(const GeomVertexColumn &copy) :
   _start(copy._start),
   _column_alignment(copy._column_alignment),
   _element_stride(copy._element_stride),
+  _component_bytes(0),
   _packer(nullptr)
 {
   setup();
@@ -211,6 +214,15 @@ is_bytewise_equivalent(const GeomVertexColumn &other) const {
   return (_num_components == other._num_components &&
           _numeric_type == other._numeric_type &&
           _contents == other._contents);
+}
+
+/**
+ * Returns false if this column definition is somehow invalid, as determined
+ * by setup().
+ */
+INLINE bool GeomVertexColumn::
+is_valid() const {
+  return (_packer != nullptr && _name != nullptr);
 }
 
 /**

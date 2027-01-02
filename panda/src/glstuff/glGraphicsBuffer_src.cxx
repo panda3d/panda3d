@@ -226,8 +226,9 @@ begin_frame(FrameMode mode, Thread *current_thread) {
     return false;
   }
 
-  if (_host != nullptr) {
-    if (!_host->begin_frame(FM_parasite, current_thread)) {
+  PT(GraphicsOutput) host = _host;
+  if (host != nullptr) {
+    if (!host->begin_frame(FM_parasite, current_thread)) {
       if (GLCAT.is_debug()) {
         GLCAT.debug()
           << get_name() << "'s host is not ready\n";
@@ -242,7 +243,7 @@ begin_frame(FrameMode mode, Thread *current_thread) {
     }
   }
 
-  CLP(GraphicsStateGuardian) *glgsg = (CLP(GraphicsStateGuardian) *)_gsg.p();
+  PT(CLP(GraphicsStateGuardian)) glgsg = (CLP(GraphicsStateGuardian) *)_gsg.p();
   glgsg->push_group_marker(std::string(CLASSPREFIX_QUOTED "GraphicsBuffer ") + get_name());
 
   // Figure out the desired size of the  buffer.
@@ -267,9 +268,15 @@ begin_frame(FrameMode mode, Thread *current_thread) {
 
     rebuild_bitplanes();
 
-    if (_needs_rebuild) {
+    if (_needs_rebuild || _gsg == nullptr) {
       // If we still need rebuild, something went wrong with
       // rebuild_bitplanes().
+      glgsg->bind_fbo(0);
+      if (host != nullptr) {
+        host->end_frame(FM_parasite, current_thread);
+      } else {
+        glgsg->end_frame(current_thread);
+      }
       glgsg->pop_group_marker();
       return false;
     }
@@ -1953,6 +1960,9 @@ close_buffer() {
     glgsg->_glDeleteFramebuffers(1, &_fbo_multisample);
     _fbo_multisample = 0;
   }
+
+  _texture_contexts.clear();
+  _textures.clear();
 
   report_my_gl_errors();
 

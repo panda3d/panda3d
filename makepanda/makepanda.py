@@ -6277,7 +6277,7 @@ if RUNTESTS:
     else:
         cmdstr = BracketNameWithQuotes(cxx_runner)
     if GetVerbose():
-        cmdstr += " -s"
+        cmdstr += " -r compact -s"
     oscmd(cmdstr)
 
     # Then the Python test suite, excluding the C++ tests.

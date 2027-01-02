@@ -17,6 +17,9 @@
 #include "movieAudio.h"
 #include "datagramIterator.h"
 #include "pdeque.h"
+#include "patomic.h"
+#include "lightMutex.h"
+#include "lightMutexHolder.h"
 
 class MovieAudioCursor;
 class UserDataAudioCursor;
@@ -27,6 +30,8 @@ class UserDataAudioCursor;
  * will be stored (enable looping and seeking). Expects data as 16 bit signed
  * (word); Example for stereo: 1.word = 1.channel,2.word = 2.channel, 3.word =
  * 1.channel,4.word = 2.channel, etc.
+ *
+ * As of Panda3D 1.11.0, it is safe to append data in another thread.
  */
 class EXPCL_PANDA_MOVIES UserDataAudio : public MovieAudio {
 
@@ -40,12 +45,23 @@ class EXPCL_PANDA_MOVIES UserDataAudio : public MovieAudio {
   void append(const vector_uchar &);
   void done(); // A promise not to write any more samples.
 
- private:
+public:
+  INLINE int get_sample_rate() const;
+  INLINE int get_num_channels() const;
+  INLINE size_t get_num_samples() const;
+
+PUBLISHED:
+  MAKE_PROPERTY(sample_rate, get_sample_rate);
+  MAKE_PROPERTY(num_channels, get_num_channels);
+  MAKE_PROPERTY(num_samples, get_num_samples);
+
+private:
   int read_samples(int n, int16_t *data);
-  void update_cursor();
+
   int _desired_rate;
   int _desired_channels;
-  UserDataAudioCursor *_cursor;
+  patomic_flag _exclusive_cursor;
+  LightMutex _lock;
   pdeque<int16_t> _data;
   bool _aborted;
   bool _remove_after_read;

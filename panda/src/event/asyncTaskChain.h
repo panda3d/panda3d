@@ -22,6 +22,7 @@
 #include "thread.h"
 #include "conditionVar.h"
 #include "pvector.h"
+#include "pset.h"
 #include "pdeque.h"
 #include "pStatCollector.h"
 #include "clockObject.h"
@@ -103,6 +104,8 @@ protected:
   typedef pvector< PT(AsyncTask) > TaskHeap;
 
   void do_add(AsyncTask *task);
+  void do_activate(AsyncTask *task);
+  void do_wake(AsyncTask *task, bool force=false);
   bool do_remove(AsyncTask *task, bool upon_death=false);
   void do_wait_for_tasks();
   void do_cleanup();
@@ -118,6 +121,7 @@ protected:
   void do_start_threads();
   AsyncTaskCollection do_get_active_tasks() const;
   AsyncTaskCollection do_get_sleeping_tasks() const;
+  AsyncTaskCollection do_get_awaiting_tasks() const;
   void do_poll();
   void cleanup_pickup_mode();
   INLINE double do_get_next_wake_time() const;
@@ -184,11 +188,24 @@ protected:
   bool _frame_sync;
   int _num_busy_threads;
   int _num_tasks;
-  int _num_awaiting_tasks;
   TaskHeap _active;
   TaskHeap _this_active;
   TaskHeap _next_active;
   TaskHeap _sleeping;
+
+  // Tasks in S_awaiting are on none of the queues above, but we still need to
+  // be able to find them when the chain is cleaned up.
+  class AsyncTaskCompare {
+  public:
+    // Prevents a lookup from creating a temporary PT.
+    using is_transparent = void;
+    bool operator () (const AsyncTask *a, const AsyncTask *b) const {
+      return a < b;
+    }
+  };
+  typedef pset<PT(AsyncTask), AsyncTaskCompare> TaskSet;
+  TaskSet _awaiting;
+
   State _state;
   int _current_sort;
   bool _pickup_mode;

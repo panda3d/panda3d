@@ -896,15 +896,36 @@ complete_pointers(TypedWritable **p_list, BamReader *manager) {
   int pi = RenderAttrib::complete_pointers(p_list, manager);
 
   if (manager->get_file_minor_ver() >= 40) {
+    // If any of the nodes we loaded are mentioned in the AttribNodeRegistry,
+    // we replace them right away.
+    AttribNodeRegistry *areg = AttribNodeRegistry::get_global_ptr();
+
     for (size_t i = 0; i < _off_planes.size(); ++i) {
       pi += _off_planes[i].complete_pointers(p_list + pi, manager);
+
+      int n = areg->find_node(_off_planes[i]);
+      if (n != -1) {
+        // If it's in the registry, replace it.
+        _off_planes[i] = areg->get_node(n);
+      }
     }
 
     for (size_t i = 0; i < _on_planes.size(); ++i) {
       pi += _on_planes[i].complete_pointers(p_list + pi, manager);
+
+      int n = areg->find_node(_on_planes[i]);
+      if (n != -1) {
+        // If it's in the registry, replace it.
+        _on_planes[i] = areg->get_node(n);
+      }
     }
 
-  } else {
+    // The NodePaths are complete enough to sort the list now.  It's actually
+    // necessary to do this now before change_this() computes the hash.
+    _off_planes.sort();
+    _on_planes.sort();
+  }
+  else {
     BamAuxData *aux = (BamAuxData *)manager->get_aux_data(this, "planes");
     nassertr(aux != nullptr, pi);
 
@@ -934,28 +955,7 @@ complete_pointers(TypedWritable **p_list, BamReader *manager) {
  */
 void ClipPlaneAttrib::
 finalize(BamReader *manager) {
-  if (manager->get_file_minor_ver() >= 40) {
-    AttribNodeRegistry *areg = AttribNodeRegistry::get_global_ptr();
-
-    // Check if any of the nodes we loaded are mentioned in the
-    // AttribNodeRegistry.  If so, replace them.
-    for (size_t i = 0; i < _off_planes.size(); ++i) {
-      int n = areg->find_node(_off_planes[i]);
-      if (n != -1) {
-        // If it's in the registry, replace it.
-        _off_planes[i] = areg->get_node(n);
-      }
-    }
-
-    for (size_t i = 0; i < _on_planes.size(); ++i) {
-      int n = areg->find_node(_on_planes[i]);
-      if (n != -1) {
-        // If it's in the registry, replace it.
-        _on_planes[i] = areg->get_node(n);
-      }
-    }
-
-  } else {
+  if (manager->get_file_minor_ver() < 40) {
     // Now it's safe to convert our saved PandaNodes into NodePaths.
     BamAuxData *aux = (BamAuxData *)manager->get_aux_data(this, "planes");
     nassertv(aux != nullptr);
@@ -991,11 +991,13 @@ finalize(BamReader *manager) {
         _on_planes.push_back(NodePath(node));
       }
     }
+
+    // Now that the NodePaths have been filled in, we can sort the list.
+    _off_planes.sort();
+    _on_planes.sort();
   }
 
-  // Now that the NodePaths have been filled in, we can sort the list.
-  _off_planes.sort();
-  _on_planes.sort();
+  RenderAttrib::finalize(manager);
 }
 
 /**
@@ -1012,7 +1014,9 @@ make_from_bam(const FactoryParams &params) {
   parse_params(params, scan, manager);
   attrib->fillin(scan, manager);
 
-  manager->register_finalize(attrib);
+  if (manager->get_file_minor_ver() < 40) {
+    manager->register_finalize(attrib);
+  }
 
   return attrib;
 }

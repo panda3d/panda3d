@@ -181,6 +181,11 @@ def find_spec(fullname, path=None, target=None):
     if spec:
         spec.has_location = True
         spec.origin = sys.executable
+        state = getattr(spec, 'loader_state', None)
+        if state is not None:
+            state.filename = sys.executable
+        if spec.submodule_search_locations:
+            del spec.submodule_search_locations[:]
     return spec
 
 def get_data(path):
@@ -189,6 +194,29 @@ def get_data(path):
 
 FrozenImporter.find_spec = find_spec
 FrozenImporter.get_data = get_data
+
+# Also fix up the frozen modules that were already imported during startup,
+# before this site.py had a chance to patch FrozenImporter.  This is only
+# needed on Python 3.11+, which sets __file__ and __path__ of frozen modules
+# to locations in the stdlib directory.
+if sys.version_info >= (3, 11):
+    _mod = _spec = _state = _path = None
+    for _mod in list(sys.modules.values()):
+        _spec = getattr(_mod, '__spec__', None)
+        if _spec is not None and _spec.loader is FrozenImporter:
+            _spec.origin = sys.executable
+            _spec.has_location = True
+            _state = getattr(_spec, 'loader_state', None)
+            if _state is not None:
+                _state.filename = sys.executable
+            if getattr(_mod, '__file__', None) is not None:
+                _mod.__file__ = sys.executable
+            if _spec.submodule_search_locations:
+                del _spec.submodule_search_locations[:]
+            _path = getattr(_mod, '__path__', None)
+            if _path and isinstance(_path, list):
+                del _path[:]
+    del _mod, _spec, _state, _path
 """
 
 SITE_PY_ANDROID = """
@@ -784,15 +812,47 @@ class build_apps(setuptools.Command):
             shutil.move(src, dst)
 
         # Write out Info.plist
+        version = self.distribution.get_version()
+
+        # For CFBundleVersion, Apple only accepts one to three period-separated integers,
+        # so we keep the leading ones and strip anything non-numerical.
+        # If no valid version is found, we default to 0.0.0 to match old behaviour.
+        match = re.match(r'[0-9]+(\.[0-9]+){0,2}', version)
+        bundle_version = match.group() if match else '0.0.0'
+        # CFBundleShortVersionString needs all three integers, Apple pads CFBundleVersion with zeros if necessary,
+        # so we do the same.
+        short_version = '.'.join((bundle_version.split('.') + ['0', '0'])[:3])
+
+        if bundle_version != version:
+            self.warn(f'Version "{version}" is not valid for macOS .app bundle, using "{bundle_version}"')
+
+        bundle_identifier = ''
+        if self.application_id:
+            # The application_id is optional on macOS, but if it is given it is used as the CFBundleIdentifier,
+            # which Apple restricts.
+            bundle_identifier = self.application_id.replace('_', '-')
+
+            parts = bundle_identifier.split('.')
+            assert len(parts) >= 2, \
+                'application_id must contain at least one \'.\' separator!'
+
+            for part in parts:
+                assert re.fullmatch(r'[A-Za-z0-9-]+', part), \
+                    'Each part of application_id may only contain ASCII letters, digits and hyphens when targeting macOS!'
+
+            if bundle_identifier != self.application_id:
+                self.warn(f'application_id "{self.application_id}" is not valid for macOS .app bundle, using "{bundle_identifier}"')
+
         plist = {
             'CFBundleName': appname,
             'CFBundleDisplayName': appname, #TODO use name from setup.py/cfg
-            'CFBundleIdentifier': '', #TODO
-            'CFBundleVersion': '0.0.0', #TODO get from setup.py
+            'CFBundleIdentifier': bundle_identifier,
+            'CFBundleVersion': bundle_version,
+            'CFBundleShortVersionString': short_version,
             'CFBundlePackageType': 'APPL',
             'CFBundleSignature': '', #TODO
             'CFBundleExecutable': self.macos_main_app,
-            'NSHighResolutionCapable': 'True',
+            'NSHighResolutionCapable': True,
         }
 
         icon = self.icon_objects.get(

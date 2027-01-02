@@ -264,7 +264,7 @@ if(BUILD_INTERROGATE)
     panda3d-interrogate
 
     GIT_REPOSITORY https://github.com/panda3d/interrogate.git
-    GIT_TAG 47ff6da7705062b1bc7f9847fc8ca0c92b82e6eb
+    GIT_TAG 975bbee18f9fc877a5145e0d5df12000f9bf6e4a
 
     PREFIX ${_interrogate_dir}
     CMAKE_ARGS
@@ -606,12 +606,6 @@ option(HAVE_IMG "Enable support for loading IMG images." ON)
 option(HAVE_SOFTIMAGE_PIC "Enable support for loading SOFTIMAGE PIC images." ON)
 option(HAVE_BMP "Enable support for loading BMP images." ON)
 option(HAVE_PNM "Enable support for loading PNM images." ON)
-option(HAVE_SGI_RGB "" ON)
-option(HAVE_TGA "" ON)
-option(HAVE_IMG "" ON)
-option(HAVE_SOFTIMAGE_PIC "" ON)
-option(HAVE_BMP "" ON)
-option(HAVE_PNM "" ON)
 
 # How to invoke bison and flex.  Panda takes advantage of some
 # bison/flex features, and therefore specifically requires bison and

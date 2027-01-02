@@ -101,11 +101,11 @@ OpenALAudioSound::
 OpenALAudioSound(const OpenALAudioSound &copy_sound) :
   AudioSound(copy_sound.is_positional()),
   _movie(copy_sound._movie),
-  _sd(copy_sound._sd),
+  _sd(nullptr),
   _playing_loops(copy_sound._playing_loops),
   _playing_rate(copy_sound._playing_rate),
   _loops_completed(copy_sound._loops_completed),
-  _source(copy_sound._source),
+  _source(0),
   _manager(copy_sound._manager),
   _volume(copy_sound._volume),
   _balance(copy_sound._balance),
@@ -136,6 +136,10 @@ OpenALAudioSound(const OpenALAudioSound &copy_sound) :
   _direction[1] = copy_sound._direction[1];
   _direction[2] = copy_sound._direction[2];
 
+  if (!is_valid()) {
+    return;
+  }
+
   ReMutexHolder holder(OpenALAudioManager::_lock);
 
   if (!require_sound_data()) {
@@ -151,6 +155,9 @@ OpenALAudioSound(const OpenALAudioSound &copy_sound) :
 
   _comment = std::move(_sd->_comment);
   release_sound_data(false);
+
+  // Register the copy with the manager, so it responds to set_active, etc.
+  _manager->_all_sounds.insert(this);
 }
 
 
@@ -190,8 +197,10 @@ make_copy() const {
   OpenALAudioSound *copy_sound = new OpenALAudioSound(*this);
 
   // throw errors if the copied-to node doesn't match the copied-from
-  nassertr(copy_sound->is_valid() == this->is_valid(), nullptr);
-  nassertr(copy_sound->has_sound_data() == this->has_sound_data(), nullptr);
+  nassertd_always(copy_sound->is_valid() == this->is_valid()) {
+    delete copy_sound;
+    return nullptr;
+  }
 
   return copy_sound;
 }
@@ -675,7 +684,7 @@ push_fresh_buffers() {
     }
 
     while ((_loops_completed < _playing_loops) &&
-           (fill < (int)(audio_buffering_seconds * rate * channels))) {
+           (fill < (int)(audio_buffering_seconds * rate))) {
       int loop_index = _loops_completed;
       double time_offset = cursor->tell();
       int samples = read_stream_data(65536, data);

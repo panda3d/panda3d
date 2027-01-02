@@ -273,10 +273,14 @@ read_object(TypedWritable *&ptr, ReferenceCount *&ref_ptr) {
   while (_num_extra_objects > 0) {
     int extra_object = p_read_object();
     if (extra_object == 0) {
-      bam_cat.error()
-        << "Reached end of bam source despite pending extra objects.\n";
+      // Not an error for now, since pre-6.21 object counting is currently buggy
+      if (bam_cat.is_debug()) {
+        bam_cat.debug()
+          << "Reached end of bam source with " << _num_extra_objects
+          << " pending extra objects.\n";
+      }
       _num_extra_objects = 0;
-      return -1;
+      break;
     }
     if (extra_object == -1) {
       have_error = true;

@@ -312,6 +312,10 @@ __init__(CPT_InternalName name, PyObject *value, int priority) {
         // Check their types.
         for (Py_ssize_t j = 0; j < itemsize; ++j) {
           PyObject *subitem = PySequence_ITEM(item, j);
+          if (subitem == nullptr) {
+            Py_DECREF(fast);
+            return;
+          }
           if (PyFloat_CheckExact(subitem)) {
             Py_DECREF(subitem);
             has_float = true;
@@ -365,7 +369,7 @@ __init__(CPT_InternalName name, PyObject *value, int priority) {
           if (PySequence_Check(item)) {
             PyObject *subitem = PySequence_ITEM(item, 0);
             pta.push_back(PyFloat_AsDouble(subitem));
-            Py_DECREF(subitem);
+            Py_XDECREF(subitem);
           } else {
             pta.push_back(PyFloat_AsDouble(item));
           }
@@ -379,7 +383,7 @@ __init__(CPT_InternalName name, PyObject *value, int priority) {
           if (PySequence_Check(item)) {
             PyObject *subitem = PySequence_ITEM(item, 0);
             pta.push_back((int)PyLongOrInt_AS_LONG(subitem));
-            Py_DECREF(subitem);
+            Py_XDECREF(subitem);
           } else {
             pta.push_back((int)PyLongOrInt_AS_LONG(item));
           }
@@ -399,8 +403,8 @@ __init__(CPT_InternalName name, PyObject *value, int priority) {
             PyObject *subitem1 = PySequence_ITEM(item, 1);
             pta.push_back(LVecBase2f(PyFloat_AsDouble(subitem0),
                                      PyFloat_AsDouble(subitem1)));
-            Py_DECREF(subitem0);
-            Py_DECREF(subitem1);
+            Py_XDECREF(subitem0);
+            Py_XDECREF(subitem1);
           } else {
             pta.push_back(PyFloat_AsDouble(item));
           }
@@ -416,8 +420,8 @@ __init__(CPT_InternalName name, PyObject *value, int priority) {
             PyObject *subitem1 = PySequence_ITEM(item, 1);
             pta.push_back(LVecBase2i((int)PyLongOrInt_AS_LONG(subitem0),
                                      (int)PyLongOrInt_AS_LONG(subitem1)));
-            Py_DECREF(subitem0);
-            Py_DECREF(subitem1);
+            Py_XDECREF(subitem0);
+            Py_XDECREF(subitem1);
           } else {
             pta.push_back((int)PyLongOrInt_AS_LONG(item));
           }
@@ -439,9 +443,9 @@ __init__(CPT_InternalName name, PyObject *value, int priority) {
             pta.push_back(LVecBase3f(PyFloat_AsDouble(subitem0),
                                      PyFloat_AsDouble(subitem1),
                                      PyFloat_AsDouble(subitem2)));
-            Py_DECREF(subitem0);
-            Py_DECREF(subitem1);
-            Py_DECREF(subitem2);
+            Py_XDECREF(subitem0);
+            Py_XDECREF(subitem1);
+            Py_XDECREF(subitem2);
           } else {
             pta.push_back(PyFloat_AsDouble(item));
           }
@@ -459,9 +463,9 @@ __init__(CPT_InternalName name, PyObject *value, int priority) {
             pta.push_back(LVecBase3i((int)PyLongOrInt_AS_LONG(subitem0),
                                      (int)PyLongOrInt_AS_LONG(subitem1),
                                      (int)PyLongOrInt_AS_LONG(subitem2)));
-            Py_DECREF(subitem0);
-            Py_DECREF(subitem1);
-            Py_DECREF(subitem2);
+            Py_XDECREF(subitem0);
+            Py_XDECREF(subitem1);
+            Py_XDECREF(subitem2);
           } else {
             pta.push_back((int)PyLongOrInt_AS_LONG(item));
           }
@@ -485,10 +489,10 @@ __init__(CPT_InternalName name, PyObject *value, int priority) {
                                      PyFloat_AsDouble(subitem1),
                                      PyFloat_AsDouble(subitem2),
                                      PyFloat_AsDouble(subitem3)));
-            Py_DECREF(subitem0);
-            Py_DECREF(subitem1);
-            Py_DECREF(subitem2);
-            Py_DECREF(subitem3);
+            Py_XDECREF(subitem0);
+            Py_XDECREF(subitem1);
+            Py_XDECREF(subitem2);
+            Py_XDECREF(subitem3);
           } else {
             pta.push_back(PyFloat_AsDouble(item));
           }
@@ -508,10 +512,10 @@ __init__(CPT_InternalName name, PyObject *value, int priority) {
                                      (int)PyLongOrInt_AS_LONG(subitem1),
                                      (int)PyLongOrInt_AS_LONG(subitem2),
                                      (int)PyLongOrInt_AS_LONG(subitem3)));
-            Py_DECREF(subitem0);
-            Py_DECREF(subitem1);
-            Py_DECREF(subitem2);
-            Py_DECREF(subitem3);
+            Py_XDECREF(subitem0);
+            Py_XDECREF(subitem1);
+            Py_XDECREF(subitem2);
+            Py_XDECREF(subitem3);
           } else {
             pta.push_back((int)PyLongOrInt_AS_LONG(item));
           }

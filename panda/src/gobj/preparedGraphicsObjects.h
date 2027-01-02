@@ -31,9 +31,7 @@
 #include "adaptiveLru.h"
 #include "asyncFuture.h"
 
-#ifndef CPPPARSER
 #include <functional>
-#endif
 
 class TextureContext;
 class SamplerContext;
@@ -164,11 +162,9 @@ PUBLISHED:
                             GraphicsStateGuardianBase *gsg);
 
 public:
-#ifndef CPPPARSER
   typedef std::function<void (GraphicsStateGuardianBase *gsg)> EnqueuedCall;
 
   void enqueue_call(EnqueuedCall &&call);
-#endif
 
   /**
    * This is a handle to an enqueued object, from which the result can be

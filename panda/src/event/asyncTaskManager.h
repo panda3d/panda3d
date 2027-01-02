@@ -111,6 +111,7 @@ protected:
   void remove_task_by_name(AsyncTask *task);
 
   bool do_has_task(AsyncTask *task) const;
+  bool do_add(AsyncTask *task);
 
   void do_output(std::ostream &out) const;
 

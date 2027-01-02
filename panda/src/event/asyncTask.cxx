@@ -32,6 +32,7 @@ AsyncTask(std::string name) :
   _chain_name("default"),
   _delay(0.0),
   _has_delay(false),
+  _wake_pending(false),
   _wake_time(0.0),
   _sort(0),
   _priority(0),
@@ -64,19 +65,26 @@ AsyncTask::
  * S_inactive (or possible S_servicing_removed).  This is a no-op if the state
  * is already S_inactive.
  *
- * If the task is a coroutine that is currently awaiting a future, this will
- * fail, but see also cancel().
+ * If the task is currently waiting on a future, it stops waiting on it, but
+ * the future itself is left alone.  A coroutine is not told that it has been
+ * removed, so it does not get the chance to clean up after itself the way it
+ * does when it is cancelled; see also cancel().
  */
 bool AsyncTask::
 remove() {
   AsyncTaskManager *manager = _manager;
   if (manager != nullptr) {
-    nassertr(_chain->_manager == manager, false);
     if (task_cat.is_debug()) {
       task_cat.debug()
         << "Removing " << *this << "\n";
     }
     MutexHolder holder(manager->_lock);
+    if (_chain == nullptr) {
+      // The task has a manager, but is not on one of its chains.  It is still
+      // in the process of being added, or is being cleaned up after finishing.
+      return false;
+    }
+    nassertr(_chain->_manager == manager, false);
     if (_chain->do_remove(this, true)) {
       return true;
     } else {
@@ -169,12 +177,18 @@ set_name(std::string name) {
   if (_manager != nullptr) {
     MutexHolder holder(_manager->_lock);
     if (Namable::get_name() != name) {
-      // Changing an active task's name requires moving it around on its name
-      // index.
-
-      _manager->remove_task_by_name(this);
-      Namable::set_name(std::move(name));
-      _manager->add_task_by_name(this);
+      if (_chain != nullptr) {
+        // Changing an active task's name requires moving it around on its
+        // name index.
+        _manager->remove_task_by_name(this);
+        Namable::set_name(std::move(name));
+        _manager->add_task_by_name(this);
+      } else {
+        // It is not on a chain, so it is not on the name index either.  This
+        // is the case inside upon_birth() and upon_death(), and for a task
+        // that is nested in an AsyncTaskSequence.
+        Namable::set_name(std::move(name));
+      }
     }
   } else {
     // If it hasn't been started anywhere, we can just change the name.
@@ -467,9 +481,7 @@ unlock_and_do_task() {
  */
 bool AsyncTask::
 cancel() {
-  bool result = remove();
-  nassertr(done(), false);
-  return result;
+  return remove();
 }
 
 /**
@@ -512,6 +524,18 @@ is_runnable() {
  *
  * DS_interrupt: Interrupt the whole AsyncTaskManager.  The task will continue
  * again next epoch, as if it had returned DS_cont.
+ *
+ * DS_await: the task has registered itself with a future by calling
+ * add_waiting_task(), and has nothing to do until that future is done.  The
+ * task may still be run again before that happens, such as when it is being
+ * cancelled, so it must check for itself whether the future is done, and
+ * return DS_await again if it is not.
+ *
+ * DS_cancel: stop the task, but mark it as cancelled rather than finished:
+ * clean_exit remains false, the done event is not thrown, and cancelled()
+ * returns true afterwards.  Within a sequence, the enclosing sequence is also
+ * cancelled.  This is also what happens to a Python coroutine that lets a
+ * CancelledError escape.
  *
  * This function is called with the lock *not* held.
  */

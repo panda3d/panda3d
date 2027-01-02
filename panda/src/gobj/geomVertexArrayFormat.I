@@ -55,7 +55,7 @@ get_stride() const {
 INLINE void GeomVertexArrayFormat::
 set_stride(int stride) {
   nassertv(!_is_registered);
-  nassertv(_stride >= _total_bytes);
+  nassertv(stride >= _total_bytes);
   _stride = stride;
 }
 

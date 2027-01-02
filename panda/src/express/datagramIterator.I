@@ -470,6 +470,7 @@ get_remaining_bytes() const {
  */
 INLINE size_t DatagramIterator::
 get_remaining_size() const {
+  nassertr_always(_datagram != nullptr, 0);
   return _datagram->get_length() - _current_index;
 }
 

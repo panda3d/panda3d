@@ -17,6 +17,7 @@
 #include "pandabase.h"
 #include "referenceCount.h"
 #include "extension.h"
+#include "vector_uchar.h"
 
 /**
  * An in-memory buffer specifically designed for downloading files to memory.
@@ -24,6 +25,7 @@
 class EXPCL_PANDA_EXPRESS Ramfile {
 PUBLISHED:
   INLINE Ramfile();
+  INLINE explicit Ramfile(const vector_uchar &data);
 
   INLINE void seek(size_t pos);
   INLINE size_t tell() const;

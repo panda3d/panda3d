@@ -83,10 +83,25 @@ defaultHiddenImports = {
     'matplotlib.font_manager': ['encodings.mac_roman'],
     'matplotlib.backends._backend_tk': ['tkinter'],
     'direct.particles': ['direct.particles.ParticleManagerGlobal'],
+    # numpy 1.x hidden imports
     'numpy.core._multiarray_umath': [
         'numpy.core._internal',
         'numpy.core._dtype_ctypes',
         'numpy.core._methods',
+    ],
+    # numpy 2.x hidden imports
+    'numpy._core._multiarray_umath': [
+        'numpy._core._dtype',
+        'numpy._core._dtype_ctypes',
+        'numpy._core._exceptions',
+        'numpy._core._internal',
+        'numpy._core._methods',
+        'numpy._core.arrayprint',
+        'numpy._core.numeric',
+        'numpy._core.printoptions',
+        'numpy._globals',
+        'numpy.dtypes',
+        'numpy.exceptions',
     ],
     'panda3d.core': ['enum'],
     'pandas.compat': ['lzma', 'cmath'],
@@ -739,6 +754,7 @@ LC_SYMTAB = 0x02
 LC_DYSYMTAB = 0x0B
 LC_FUNCTION_STARTS = 0x26
 LC_DATA_IN_CODE = 0x29
+LC_CODE_SIGNATURE = 0x1D
 
 lc_layouts = {
     LC_SEGMENT_64: '<II16sQQQQIIII',
@@ -747,6 +763,7 @@ lc_layouts = {
     LC_DYSYMTAB: '<IIIIIIIIIIIIIIIIIIII',
     LC_FUNCTION_STARTS: '<IIII',
     LC_DATA_IN_CODE: '<IIII',
+    LC_CODE_SIGNATURE: '<IIII',
 }
 
 # All of our modifications involve sliding some offsets, since we need to insert
@@ -760,6 +777,7 @@ lc_indices_to_slide = {
     LC_DYSYMTAB: [14],
     LC_FUNCTION_STARTS: [2],
     LC_DATA_IN_CODE: [2],
+    LC_CODE_SIGNATURE: [2],
 }
 
 
@@ -1962,6 +1980,7 @@ class Freezer:
         # on the platform.
         num_pointers = 12
         stub_data = bytearray(stub_file.read())
+        stub_data = self._select_macho_slice(stub_data)
         bitnesses = self._get_executable_bitnesses(stub_data)
 
         header_layouts = {
@@ -2009,7 +2028,11 @@ class Freezer:
         else:
             # TODO: Support creating custom sections in universal binaries.
             append_blob = True
-            if self.platform.startswith('macosx') and len(bitnesses) == 1:
+            # A universal binary can have a single bitness, we must explicitly check
+            # if the stub is a universal binary.
+            is_fat = stub_data[:4] in (b'\xCA\xFE\xBA\xBE', b'\xBE\xBA\xFE\xCA',
+                                       b'\xCA\xFE\xBA\xBF', b'\xBF\xBA\xFE\xCA')
+            if self.platform.startswith('macosx') and len(bitnesses) == 1 and not is_fat:
                 # If our deploy-stub has a __PANDA segment, we know we're meant to
                 # put our blob there rather than attach it to the end.
                 load_commands = self._parse_macho_load_commands(stub_data)
@@ -2131,6 +2154,43 @@ class Freezer:
 
         os.chmod(target, 0o755)
         return target
+
+    def _select_macho_slice(self, data):
+        """If data is a macOS universal binary and the target platform is for a
+        single architecture, returns only the slice for that architecture.
+        Otherwise returns data unchanged."""
+
+        if not self.platform.startswith('macosx'):
+            return data
+
+        # CPU type constants are defined in mach/machine.h
+        if self.platform.endswith('_arm64'):
+            want_cputype = 0x0100000C  # CPU_TYPE_ARM64
+        elif self.platform.endswith('_x86_64'):
+            want_cputype = 0x01000007  # CPU_TYPE_X86_64
+        else:
+            # Universal or unknown architecture, just return the data unchanged.
+            return data
+
+        if data[:4] in (b'\xCA\xFE\xBA\xBE', b'\xBE\xBA\xFE\xCA'):
+            entry_layout = '>iiIII'
+        elif data[:4] in (b'\xCA\xFE\xBA\xBF', b'\xBF\xBA\xFE\xCA'):
+            entry_layout = '>iiQQII'
+        else:
+            return data
+        entry_size = struct.calcsize(entry_layout)
+
+        # Number of slices in the data.
+        num_fat, = struct.unpack_from('>I', data, 4)
+        ptr = 8
+        for i in range(num_fat):
+            cputype, cpusubtype, offset, size = struct.unpack_from(entry_layout, data, ptr)[:4]
+            if cputype == want_cputype:
+                return bytearray(data[offset:offset + size])
+            ptr += entry_size
+
+        # No matching slice, keep the universal binary.
+        return data
 
     def _get_executable_bitnesses(self, data):
         """Returns the bitnesses (32 or 64) of the given executable data.

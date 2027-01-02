@@ -348,25 +348,33 @@ clear_prepared(PreparedGraphicsObjects *prepared_objects) {
 void GeomVertexArrayData::
 reverse_data_endianness(unsigned char *dest, const unsigned char *source,
                         size_t size) {
+  // First copy over all single-byte columns, padding, etc.
+  memcpy(dest, source, size);
+
   int num_columns = _array_format->get_num_columns();
+  int stride = _array_format->get_stride();
+  nassertv_always(stride > 0);
 
   // Walk through each row of the data.
-  for (size_t pi = 0; pi < size; pi += _array_format->get_stride()) {
+  for (size_t pi = 0; pi < size; pi += (size_t)stride) {
     // For each row, visit all of the columns; and for each column, visit all
     // of the components of that column.
     for (int ci = 0; ci < num_columns; ++ci) {
       const GeomVertexColumn *col = _array_format->get_column(ci);
       int component_bytes = col->get_component_bytes();
-      if (component_bytes > 1) {
+      if (component_bytes > 1 && component_bytes <= max_numeric_size) {
         // Get the index of the beginning of the column.
-        size_t ci = pi + col->get_start();
+        size_t offset = pi + col->get_start();
 
         int num_components = col->get_num_components();
         for (int cj = 0; cj < num_components; ++cj) {
           // Reverse the bytes of each component.
-          ReversedNumericData nd(source + ci, component_bytes);
-          nd.store_value(dest + ci, component_bytes);
-          ci += component_bytes;
+          if (offset >= size || size - offset < (size_t)component_bytes) {
+            break;
+          }
+          ReversedNumericData nd(source + offset, component_bytes);
+          nd.store_value(dest + offset, component_bytes);
+          offset += component_bytes;
         }
       }
     }

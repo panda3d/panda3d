@@ -17,6 +17,8 @@
 #include "pandabase.h"
 
 #include "asyncTask.h"
+#include "lightMutex.h"
+#include "lightMutexHolder.h"
 
 #ifdef HAVE_PYTHON
 #include "py_panda.h"
@@ -112,6 +114,15 @@ private:
   void call_owner_method(const char *method_name);
   void call_function(PyObject *function);
 
+  PyObject *throw_into_generator(PyObject *exc);
+
+  INLINE PyObject *get_fut_waiter() const;
+  INLINE PyObject *clear_fut_waiter();
+  void set_fut_waiter(PyObject *fut_waiter);
+  static void cancel_fut_waiter(PyObject *fut_waiter);
+
+  INLINE bool take_cancel();
+
 private:
   PyObject *_function;
   pvector<PyObject *> _args;
@@ -123,6 +134,11 @@ private:
   PyObject *_exc_traceback;
 
   PyObject *_generator;
+
+  // This lock protects _fut_waiter and _must_cancel from mutual access between
+  // the thread running the task and any thread running cancel().
+  LightMutex _cancel_lock;
+
   PyObject *_fut_waiter;
 
   bool _append_task;

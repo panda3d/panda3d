@@ -40,6 +40,10 @@ set_shader_inputs(PyObject *args, PyObject *kwargs) const {
     Dtool_Raise_TypeError("ShaderAttrib.set_shader_inputs takes only keyword arguments");
     return nullptr;
   }
+  if (kwargs == nullptr) {
+    // Nothing to do.
+    return _this;
+  }
 
   ShaderAttrib *attrib = new ShaderAttrib(*_this);
 

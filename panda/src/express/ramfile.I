@@ -20,6 +20,16 @@ Ramfile() {
 }
 
 /**
+ * Creates a Ramfile with the indicated initial contents.  The data pointer is
+ * positioned at the beginning of the data.
+ */
+INLINE Ramfile::
+Ramfile(const vector_uchar &data) :
+  _pos(0),
+  _data(data.begin(), data.end()) {
+}
+
+/**
  * Moves the data pointer to the indicated byte position.  It is not an error
  * to move the pointer past the end of data.
  */

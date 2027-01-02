@@ -578,8 +578,11 @@ get_temp_directory() {
     temp_directory = get_osx_temp_directory();
 
 #elif defined(ANDROID)
-    temp_directory.set_dirname(_internal_data_dir);
-    temp_directory.set_basename("cache");
+    // This is not set if we are not running as part of an app.
+    if (!_internal_data_dir.empty()) {
+      temp_directory.set_dirname(_internal_data_dir);
+      temp_directory.set_basename("cache");
+    }
 
 #else
     // Posix case.

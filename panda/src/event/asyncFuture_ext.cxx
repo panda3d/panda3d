@@ -139,7 +139,14 @@ static PyObject *gen_next_asyncfuture(PyObject *self) {
   }
 
   if (!future->done()) {
-    // Continue awaiting the result.
+    // Continue awaiting the result.  But first check to make sure that a task
+    // isn't trying to wait for itself to finish.
+    Thread *current_thread = Thread::get_current_thread();
+    AsyncTask *current_task = (AsyncTask *)current_thread->get_current_task();
+    if (future == current_task) {
+      PyErr_SetString(PyExc_RuntimeError, "a task cannot await itself");
+      return nullptr;
+    }
     return Py_NewRef(self);
   }
   else {
@@ -263,16 +270,6 @@ result(PyObject *self, PyObject *timeout) const {
       return nullptr;
     }
 
-    PythonTask *python_task = nullptr;
-    if (current_task != nullptr &&
-        current_task->is_of_type(PythonTask::get_class_type())) {
-      // If we are calling result() inside a coroutine, mark it as awaiting this
-      // future.  That makes it possible to cancel() us from another thread.
-      python_task = (PythonTask *)current_task;
-      nassertr(python_task->_fut_waiter == nullptr, nullptr);
-      python_task->_fut_waiter = self;
-    }
-
     // Release the GIL for the duration.
 #if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
     PyThreadState *_save;
@@ -287,10 +284,6 @@ result(PyObject *self, PyObject *timeout) const {
 #if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
     Py_BLOCK_THREADS
 #endif
-
-    if (python_task != nullptr) {
-      python_task->_fut_waiter = nullptr;
-    }
 
     if (!_this->done()) {
       // It timed out.  Raise an exception.

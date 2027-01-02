@@ -462,9 +462,7 @@ enterNode(const char *nodeType)
 {
     const VrmlNodeType *t = VrmlNodeType::find(nodeType);
     if (t == nullptr) {
-        char tmp[1000];
-        sprintf(tmp, "Unknown node type '%s'", nodeType);
-        vrmlyyerror(tmp);
+        vrmlyyerror(std::string("Unknown node type '") + nodeType + "'");
     }
     FieldRec *fr = new FieldRec;
     fr->nodeType = t;

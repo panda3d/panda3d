@@ -266,6 +266,10 @@ set_shader_inputs(PyObject *args, PyObject *kwargs) {
     Dtool_Raise_TypeError("NodePath.set_shader_inputs takes only keyword arguments");
     return;
   }
+  if (kwargs == nullptr) {
+    // Nothing to do.
+    return;
+  }
 
   PT(PandaNode) node = _this->node();
   CPT(RenderAttrib) prev_attrib = node->get_attrib(ShaderAttrib::get_class_slot());

@@ -492,16 +492,20 @@ extract_files(const vector_string &params) {
       if (got_chdir_to) {
         filename = Filename(chdir_to, subfile_name);
       }
+      bool result;
       if (to_stdout) {
         if (verbose) {
           cerr << filename << "\n";
         }
-        multifile->extract_subfile_to(i, cout);
+        result = multifile->extract_subfile_to(i, cout);
       } else {
         if (verbose) {
           cout << filename << "\n";
         }
-        multifile->extract_subfile(i, filename);
+        result = multifile->extract_subfile(i, filename);
+      }
+      if (!result) {
+        cerr << "Warning: Failed to extract \"" << subfile_name << "\" to \"" << filename << "\"\n";
       }
     }
   }

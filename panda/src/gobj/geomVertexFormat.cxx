@@ -720,15 +720,9 @@ do_register() {
       array_format = GeomVertexArrayFormat::register_format(array_format);
     }
 
-    // Let's keep arrays with nonzero stride but no used columns; they're
-    // needed to preserve the isomorphic nature of matching formats.  But
-    // we'll toss arrays with 0 stride, which add nothing of value and only
-    // cause problems later.
-    if (array_format->get_stride() == 0) {
-      gobj_cat.warning()
-        << "Dropping empty array from GeomVertexFormat.\n";
-      continue;
-    }
+    // Arrays with a zero stride have already been dropped by
+    // Registry::register_format().
+    nassertd(array_format->get_stride() != 0) continue;
 
     int array = (int)_arrays.size();
     _arrays.push_back((GeomVertexArrayFormat *)array_format.p());
@@ -1049,6 +1043,22 @@ register_format(GeomVertexFormat *format) {
   // reference count and is not added into the map below, it will be
   // automatically deleted when this function returns.
   PT(GeomVertexFormat) pt_format = format;
+
+  // Let's keep arrays with nonzero stride but no used columns; they're needed
+  // to preserve the isomorphic nature of matching formats.  But we'll toss
+  // arrays with 0 stride, which add nothing of value and only cause problems
+  // later.  This must happen before the format goes into the set, since doing
+  // it afterwards would change the sort order of a format already in the set.
+  for (Arrays::iterator ai = format->_arrays.begin();
+       ai != format->_arrays.end();) {
+    if ((*ai)->get_stride() == 0) {
+      gobj_cat.warning()
+        << "Dropping empty array from GeomVertexFormat.\n";
+      ai = format->_arrays.erase(ai);
+    } else {
+      ++ai;
+    }
+  }
 
   GeomVertexFormat *new_format;
   {

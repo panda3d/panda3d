@@ -27,3 +27,13 @@ def test_make_copy(audiomgr):
     # check that make_copy has copied manually-modified parameters
     assert test_copy.get_3d_max_distance() == 20.0 
 
+    # Check that copy still responds to manager volume changes
+    assert test_sound.get_active()
+    assert test_copy.get_active()
+
+    audiomgr.set_active(False)
+    try:
+        assert not test_sound.get_active()
+        assert not test_copy.get_active()
+    finally:
+        audiomgr.set_active(True)

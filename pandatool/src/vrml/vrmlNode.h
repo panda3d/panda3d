@@ -25,7 +25,7 @@ public:
   VrmlNode(const VrmlNodeType *type);
   ~VrmlNode();
 
-  const VrmlFieldValue &get_value(const char *field_name) const;
+  const VrmlFieldValue &get_value(const char *field_name, int type) const;
 
   void output(std::ostream &out, int indent) const;
 

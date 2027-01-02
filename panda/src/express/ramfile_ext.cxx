@@ -22,9 +22,14 @@
 PyObject *Extension<Ramfile>::
 read(size_t length) {
   size_t data_length = _this->get_data_size();
-  const char *data = _this->_data.data() + _this->_pos;
-  length = std::min(length, data_length - _this->_pos);
-  _this->_pos = std::min(_this->_pos + length, data_length);
+  if (_this->_pos >= data_length) {
+    // The data pointer may have been moved past the end of the data.
+    length = 0;
+  } else {
+    length = std::min(length, data_length - _this->_pos);
+  }
+  const char *data = _this->_data.data() + std::min(_this->_pos, data_length);
+  _this->_pos += length;
 
   return PyBytes_FromStringAndSize((char *)data, length);
 }
@@ -60,6 +65,8 @@ readlines() {
 
     PyList_Append(lst, py_line);
     Py_DECREF(py_line);
+
+    line = _this->readline();
   }
 
   return lst;

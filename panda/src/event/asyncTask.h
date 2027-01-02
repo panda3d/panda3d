@@ -46,6 +46,7 @@ PUBLISHED:
     DS_pause,     // pause, then exit (useful within a sequence)
     DS_interrupt, // interrupt the task manager, but run task again
     DS_await,     // await a different task's completion
+    DS_cancel,    // stop the task, marking it as cancelled
   };
 
   enum State {
@@ -137,6 +138,7 @@ protected:
   std::string _chain_name;
   double _delay;
   bool _has_delay;
+  bool _wake_pending;
   double _wake_time;
   int _sort;
   int _priority;

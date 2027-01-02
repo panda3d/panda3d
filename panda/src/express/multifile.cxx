@@ -901,7 +901,7 @@ get_signature_subject_name(int n) const {
   const CertChain &cert_chain = get_signature(n);
   nassertr(!cert_chain.empty(), string());
 
-  X509_NAME *xname = X509_get_subject_name(cert_chain[0]._cert);
+  auto *xname = X509_get_subject_name(cert_chain[0]._cert);
   if (xname != nullptr) {
     // We use "print" to dump the output to a memory BIO.  Is there an easier
     // way to extract the X509_NAME text?  Curse these incomplete docs.
@@ -945,15 +945,15 @@ get_signature_friendly_name(int n) const {
     int nid = nid_choices[ni];
 
     // A complex OpenSSL interface to extract out the name in utf-8.
-    X509_NAME *xname = X509_get_subject_name(cert_chain[0]._cert);
+    auto *xname = X509_get_subject_name(cert_chain[0]._cert);
     if (xname != nullptr) {
       int pos = X509_NAME_get_index_by_NID(xname, nid, -1);
       if (pos != -1) {
         // We just get the first common name.  I guess it's possible to have
         // more than one; not sure what that means in this context.
-        X509_NAME_ENTRY *xentry = X509_NAME_get_entry(xname, pos);
+        auto *xentry = X509_NAME_get_entry(xname, pos);
         if (xentry != nullptr) {
-          ASN1_STRING *data = X509_NAME_ENTRY_get_data(xentry);
+          auto *data = X509_NAME_ENTRY_get_data(xentry);
           if (data != nullptr) {
             // We use "print" to dump the output to a memory BIO.  Is there an
             // easier way to decode the ASN1_STRING?  Curse these incomplete
@@ -2257,7 +2257,9 @@ read_index() {
   // Now read the index out.
   streampos curr_pos = read->tellg() - _offset;
   _next_index = normalize_streampos(curr_pos);
-  if (_next_index > curr_pos) {
+  if (_next_index > curr_pos &&
+      read->rdbuf()->pubseekpos(_offset + _next_index, ios::in) == (streampos)-1) {
+    // This stream doesn't support seeking, so read up to that point instead.
     read->ignore(_next_index - curr_pos);
   }
   _last_index = 0;
@@ -2295,7 +2297,9 @@ read_index() {
     streampos curr_pos = read->tellg() - _offset;
     bytes_skipped = index_forward - normalize_streampos(curr_pos);
     _next_index = index_forward;
-    if (_next_index > curr_pos) {
+    if (_next_index > curr_pos &&
+        read->rdbuf()->pubseekpos(_offset + _next_index, ios::in) == (streampos)-1) {
+      // This stream doesn't support seeking, so read up to that point instead.
       read->ignore(_next_index - curr_pos);
     }
     subfile = new Subfile;
@@ -2484,7 +2488,11 @@ check_signatures() {
  */
 streampos Multifile::Subfile::
 read_index(istream &read, streampos fpos, Multifile *multifile) {
-  nassertr(read.tellg() - multifile->_offset == fpos, fpos);
+  if (read.tellg() - multifile->_offset != fpos) {
+    // The index is corrupt or truncated, or the stream did not seek properly.
+    _flags |= SF_index_invalid;
+    return 0;
+  }
 
   // First, get the next stream position.  We do this separately, because if
   // it is zero, we don't get anything else.

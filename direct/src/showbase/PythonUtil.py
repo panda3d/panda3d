@@ -709,10 +709,10 @@ if __debug__:
     movedOpenFuncs: list[Callable] = []
     movedDumpFuncs: list[Callable] = []
     movedLoadFuncs: list[Callable] = []
-    profileFilenames = set()
+    profileFilenames: set[str] = set()
     profileFilenameList = Stack[str]()
-    profileFilename2file = {}
-    profileFilename2marshalData = {}
+    profileFilename2file: dict[str, StringIO] = {}
+    profileFilename2marshalData: dict[str, Any] = {}
 
     def _profileOpen(filename, *args, **kArgs):
         # this is a replacement for the file open() builtin function

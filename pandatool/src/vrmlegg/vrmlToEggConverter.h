@@ -18,6 +18,7 @@
 
 #include "somethingToEggConverter.h"
 #include "pmap.h"
+#include "pset.h"
 
 class VrmlNode;
 struct SFNodeRef;
@@ -61,6 +62,9 @@ private:
                       const LMatrix4d &net_transform);
   void vrml_shape(const VrmlNode *node, EggGroup *group,
                   const LMatrix4d &net_transform);
+
+  // The grouping nodes being converted, to catch a node that USEs itself.
+  pset<const VrmlNode *> _active_nodes;
 };
 
 #endif

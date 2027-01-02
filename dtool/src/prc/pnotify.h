@@ -134,8 +134,9 @@ private:
 // nassertr_always() and nassertv_always() are like nassertr() and nassertv(),
 // except that they will not get completely compiled out if NDEBUG is set.
 // Instead, they will quietly return from the function.  These macros are
-// appropriate, for instance, for sanity checking user input parameters, where
-// optimal performance is not paramount.
+// appropriate, for instance, where keeping the sanity check in the release
+// build is important for memory safety.  nassertd_always() is similar, which
+// keeps the block on failure but doesn't throw an error.
 
 // nassert_static() is a compile-time assertion.  It should only be used with
 // constant expressions and compilation will fail if the assertion is not
@@ -169,6 +170,9 @@ private:
     } \
   }
 
+#define nassertd_always(condition) \
+  if (_nassert_check(condition))
+
 #define nassert_raise(message) Notify::write_string(message)
 
 #elif defined(__clang_analyzer__)
@@ -198,6 +202,7 @@ private:
 
 #define nassertr_always(condition, return_value) nassertr(condition, return_value)
 #define nassertv_always(condition) nassertv(condition)
+#define nassertd_always(condition) nassertd(condition)
 
 #define nassert_raise(message) abort()
 
@@ -227,6 +232,7 @@ private:
 
 #define nassertr_always(condition, return_value) nassertr(condition, return_value)
 #define nassertv_always(condition) nassertv(condition)
+#define nassertd_always(condition) nassertd(condition)
 
 #define nassert_raise(message) Notify::assert_failure(message, __LINE__, __FILE__)
 

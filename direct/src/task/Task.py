@@ -44,6 +44,7 @@ from panda3d.core import (
     Thread,
 )
 from direct.extensions_native import HTTPChannel_extensions # pylint: disable=unused-import
+from direct.extensions_native.extension_native_helpers import Dtool_ObjectToDict
 
 # The following variables are typing constructs used in annotations
 # to succinctly express all the types that can be converted into tasks.
@@ -108,15 +109,15 @@ Task = PythonTask
 # true Python class.
 # We can't override 'done', which is already a known method.  We have a
 # special check in PythonTask for when the method is being returned.
-#Task.DtoolClassDict['done'] = done
-Task.DtoolClassDict['cont'] = cont
-Task.DtoolClassDict['again'] = again
-Task.DtoolClassDict['pickup'] = pickup
-Task.DtoolClassDict['exit'] = exit
+#Dtool_ObjectToDict(Task, 'done', done)
+Dtool_ObjectToDict(Task, 'cont', cont)
+Dtool_ObjectToDict(Task, 'again', again)
+Dtool_ObjectToDict(Task, 'pickup', pickup)
+Dtool_ObjectToDict(Task, 'exit', exit)
 
 # Alias the AsyncTaskPause constructor as Task.pause().
 pause = AsyncTaskPause
-Task.DtoolClassDict['pause'] = staticmethod(pause)
+Dtool_ObjectToDict(Task, 'pause', staticmethod(pause))
 
 gather = Task.gather
 shield = Task.shield
@@ -129,7 +130,7 @@ def sequence(*taskList: AsyncTask) -> AsyncTaskSequence:
     return seq
 
 
-Task.DtoolClassDict['sequence'] = staticmethod(sequence)
+Dtool_ObjectToDict(Task, 'sequence', staticmethod(sequence))
 
 
 def loop(*taskList: AsyncTask) -> AsyncTaskSequence:
@@ -140,7 +141,7 @@ def loop(*taskList: AsyncTask) -> AsyncTaskSequence:
     return seq
 
 
-Task.DtoolClassDict['loop'] = staticmethod(loop)
+Dtool_ObjectToDict(Task, 'loop', staticmethod(loop))
 
 
 class TaskManager:
