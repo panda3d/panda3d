@@ -328,7 +328,12 @@ remove(const AsyncTaskCollection &tasks) {
     if (task->_manager != this) {
       // Not a member of this manager, or already removed.
       nassertr(!do_has_task(task), num_removed);
-    } else {
+    }
+    else if (task->_chain == nullptr) {
+      // The task is not on a chain, see AsyncTask::remove().
+      continue;
+    }
+    else {
       nassertr(task->_chain->_manager == this, num_removed);
       if (task_cat.is_debug()) {
         task_cat.debug()

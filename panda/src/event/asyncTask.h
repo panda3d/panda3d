@@ -137,6 +137,7 @@ protected:
   std::string _chain_name;
   double _delay;
   bool _has_delay;
+  bool _wake_pending;
   double _wake_time;
   int _sort;
   int _priority;

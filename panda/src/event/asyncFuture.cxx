@@ -19,6 +19,8 @@
 #include "pStatTimer.h"
 #include "throw_event.h"
 
+#include <algorithm>
+
 TypeHandle AsyncFuture::_type_handle;
 TypeHandle AsyncGatheringFuture::_type_handle;
 
@@ -309,7 +311,20 @@ wake_task(AsyncTask *task) {
     task->_state = AsyncTask::S_active;
     task->_chain->_active.push_back(task);
     --task->_chain->_num_awaiting_tasks;
+    std::push_heap(task->_chain->_active.begin(), task->_chain->_active.end(), AsyncTaskChain::AsyncTaskSortPriority());
+    task->_chain->_cvar.notify_all();
     return;
+
+  case AsyncTask::S_servicing:
+    // It is running right now.  It may have only just called
+    // add_waiting_task() and be about to return DS_await, so leave a note for
+    // service_one_task() that it should not be put to sleep.
+    task->_wake_pending = true;
+    break;
+
+  case AsyncTask::S_active:
+  case AsyncTask::S_sleeping:
+    break;
 
   default:
     nassert_raise("unexpected task state");

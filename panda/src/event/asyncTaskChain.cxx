@@ -670,6 +670,7 @@ service_one_task(AsyncTaskChain::AsyncTaskChainThread *thread) {
     nassertv(task->get_sort() == _current_sort);
     nassertv(task->_state == AsyncTask::S_active);
     task->_state = AsyncTask::S_servicing;
+    task->_wake_pending = false;
     task->_servicing_thread = thread;
 
     AsyncTask::DoneStatus ds = task->unlock_and_do_task();
@@ -735,6 +736,14 @@ service_one_task(AsyncTaskChain::AsyncTaskChainThread *thread) {
           break;
 
         case AsyncTask::DS_await:
+          if (task->_wake_pending) {
+            // The future finished while we were still servicing the task.
+            // Run it again next epoch, as if it had returned DS_cont.
+            task->_state = AsyncTask::S_active;
+            _next_active.push_back(task);
+            _cvar.notify_all();
+            break;
+          }
           // The task wants to wait for another one to finish.
           task->_state = AsyncTask::S_awaiting;
           _cvar.notify_all();
@@ -819,7 +828,7 @@ finish_sort_group() {
 
   if (!_active.empty()) {
     // There are more tasks; just set the next sort value.
-    nassertr(_current_sort < _active.front()->get_sort(), true);
+    nassertr(_current_sort != _active.front()->get_sort(), true);
     _current_sort = _active.front()->get_sort();
     _cvar.notify_all();
     return true;

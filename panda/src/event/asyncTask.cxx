@@ -32,6 +32,7 @@ AsyncTask(const string &name) :
   _chain_name("default"),
   _delay(0.0),
   _has_delay(false),
+  _wake_pending(false),
   _wake_time(0.0),
   _sort(0),
   _priority(0),
@@ -73,12 +74,17 @@ bool AsyncTask::
 remove() {
   AsyncTaskManager *manager = _manager;
   if (manager != nullptr) {
-    nassertr(_chain->_manager == manager, false);
     if (task_cat.is_debug()) {
       task_cat.debug()
         << "Removing " << *this << "\n";
     }
     MutexHolder holder(manager->_lock);
+    if (_chain == nullptr) {
+      // The task has a manager, but is not on one of its chains.  It is still
+      // in the process of being added, or is being cleaned up after finishing.
+      return false;
+    }
+    nassertr(_chain->_manager == manager, false);
     if (_chain->do_remove(this, true)) {
       return true;
     } else {
@@ -171,12 +177,18 @@ set_name(const string &name) {
   if (_manager != nullptr) {
     MutexHolder holder(_manager->_lock);
     if (Namable::get_name() != name) {
-      // Changing an active task's name requires moving it around on its name
-      // index.
-
-      _manager->remove_task_by_name(this);
-      Namable::set_name(name);
-      _manager->add_task_by_name(this);
+      if (_chain != nullptr) {
+        // Changing an active task's name requires moving it around on its
+        // name index.
+        _manager->remove_task_by_name(this);
+        Namable::set_name(name);
+        _manager->add_task_by_name(this);
+      } else {
+        // It is not on a chain, so it is not on the name index either.  This
+        // is the case inside upon_birth() and upon_death(), and for a task
+        // that is nested in an AsyncTaskSequence.
+        Namable::set_name(name);
+      }
     }
   } else {
     // If it hasn't been started anywhere, we can just change the name.
@@ -461,9 +473,7 @@ unlock_and_do_task() {
  */
 bool AsyncTask::
 cancel() {
-  bool result = remove();
-  nassertr(done(), false);
-  return result;
+  return remove();
 }
 
 /**

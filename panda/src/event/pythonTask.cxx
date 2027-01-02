@@ -638,7 +638,19 @@ do_python_task() {
       AsyncFuture *fut = (AsyncFuture *)DtoolInstance_UPCAST(result, Dtool_AsyncFuture);
       if (fut != nullptr) {
         // Suspend execution of this task until this other task has completed.
-        if (fut != (AsyncFuture *)this && !fut->done()) {
+        if (fut->done()) {
+          // It was completed after it was yielded to us (or a generator
+          // yielded a future that was already done).  There is nothing to
+          // wait for and nobody would wake us up, so just continue at the
+          // next opportunity.
+          if (task_cat.is_debug()) {
+            task_cat.debug()
+              << *this << " would await <" << *fut << ">, were it not already done.\n";
+          }
+          Py_DECREF(result);
+          return DS_cont;
+        }
+        else if (fut != (AsyncFuture *)this) {
           if (fut->is_task()) {
             // This is actually a task, do we need to schedule it with the
             // manager?  This allows doing something like
@@ -827,20 +839,22 @@ void PythonTask::
 upon_death(AsyncTaskManager *manager, bool clean_exit) {
   AsyncTask::upon_death(manager, clean_exit);
 
-  // If we were polling something when we were removed, get rid of it.
-  if (_future_done != nullptr) {
-    Py_DECREF(_future_done);
-    _future_done = nullptr;
-  }
-
-  if (_upon_death != Py_None) {
+  if (_future_done != nullptr || _upon_death != Py_None) {
 #if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
     // Use PyGILState to protect this asynchronous call.
     PyGILState_STATE gstate;
     gstate = PyGILState_Ensure();
 #endif
 
-    call_function(_upon_death);
+    // If we were polling something when we were removed, get rid of it.
+    if (_future_done != nullptr) {
+      Py_DECREF(_future_done);
+      _future_done = nullptr;
+    }
+
+    if (_upon_death != Py_None) {
+      call_function(_upon_death);
+    }
 
 #if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
     PyGILState_Release(gstate);
