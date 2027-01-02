@@ -675,7 +675,7 @@ push_fresh_buffers() {
     }
 
     while ((_loops_completed < _playing_loops) &&
-           (fill < (int)(audio_buffering_seconds * rate * channels))) {
+           (fill < (int)(audio_buffering_seconds * rate))) {
       int loop_index = _loops_completed;
       double time_offset = cursor->tell();
       int samples = read_stream_data(65536, data);
