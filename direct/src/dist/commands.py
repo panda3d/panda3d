@@ -308,6 +308,7 @@ class build_apps(setuptools.Command):
 
     def initialize_options(self):
         self.build_base = os.path.join(os.getcwd(), 'build')
+        self.application_id = None
         self.gui_apps = {}
         self.console_apps = {}
         self.macos_main_app = None
@@ -703,15 +704,53 @@ class build_apps(setuptools.Command):
             shutil.move(src, dst)
 
         # Write out Info.plist
+        version = self.distribution.get_version()
+
+        # These are all blank/zero in 1.10 unless application_id is set, which
+        # activates the new 1.11 behavior.
+        bundle_version = '0.0.0'
+        short_version = None
+        bundle_identifier = ''
+        if self.application_id:
+            # For CFBundleVersion, Apple only accepts one to three period-separated integers,
+            # so we keep the leading ones and strip anything non-numerical.
+            # If no valid version is found, we default to 0.0.0 to match old behaviour.
+            match = re.match(r'[0-9]+(\.[0-9]+){0,2}', version)
+            bundle_version = match.group() if match else '0.0.0'
+            # CFBundleShortVersionString needs all three integers, Apple pads CFBundleVersion with zeros if necessary,
+            # so we do the same.
+            short_version = '.'.join((bundle_version.split('.') + ['0', '0'])[:3])
+
+            if bundle_version != version:
+                self.warn('Version "{0}" is not valid for macOS .app bundle, using "{1}"'.format(version, bundle_version))
+
+            # The application_id is optional on macOS, but if it is given it is used as the CFBundleIdentifier,
+            # which Apple restricts.
+            bundle_identifier = self.application_id.replace('_', '-')
+
+            parts = bundle_identifier.split('.')
+            assert len(parts) >= 2, \
+                'application_id must contain at least one \'.\' separator!'
+
+            for part in parts:
+                assert re.match(r'[A-Za-z0-9-]+\Z', part), \
+                    'Each part of application_id may only contain ASCII letters, digits and hyphens when targeting macOS!'
+
+            if bundle_identifier != self.application_id:
+                self.warn('application_id "{0}" is not valid for macOS .app bundle, using "{1}"'.format(self.application_id, bundle_identifier))
+
         plist = {
             'CFBundleName': appname,
             'CFBundleDisplayName': appname, #TODO use name from setup.py/cfg
-            'CFBundleIdentifier': '', #TODO
-            'CFBundleVersion': '0.0.0', #TODO get from setup.py
+            'CFBundleIdentifier': bundle_identifier,
+            'CFBundleVersion': bundle_version,
             'CFBundlePackageType': 'APPL',
             'CFBundleSignature': '', #TODO
             'CFBundleExecutable': self.macos_main_app,
         }
+
+        if short_version is not None:
+            plist['CFBundleShortVersionString'] = short_version
 
         icon = self.icon_objects.get(
             self.macos_main_app,
