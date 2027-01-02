@@ -76,13 +76,15 @@ read_samples(int n, int16_t *data) {
  */
 void UserDataAudioCursor::
 seek(double t) {
-  if(_can_seek && 0 <= t && _length <= t) {
-    _samples_read = static_cast<int>(t * _audio_rate * _audio_channels + 0.5f);
-  }
-  else {
+  if (_can_seek) {
+    // _samples_read is an absolute position here, so _last_seek stays 0.
+    t = std::min(std::max(t, 0.0), _length);
+    _samples_read = (int64_t)(t * _audio_rate + 0.5);
+    _last_seek = 0.0;
+  } else {
     _samples_read = 0;
+    _last_seek = t;
   }
-  _last_seek = t;
 }
 
 /**
