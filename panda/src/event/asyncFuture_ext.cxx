@@ -293,6 +293,17 @@ result(PyObject *timeout) const {
       return nullptr;
     }
 
+    double timeout_val;
+    if (timeout != Py_None) {
+      PyObject *num = PyNumber_Float(timeout);
+      if (num != nullptr) {
+        timeout_val = PyFloat_AsDouble(num);
+        Py_DECREF(num);
+      } else {
+        return Dtool_Raise_ArgTypeError(timeout, 0, "result", "float");
+      }
+    }
+
     // Release the GIL for the duration.
 #if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
     PyThreadState *_save;
@@ -300,13 +311,9 @@ result(PyObject *timeout) const {
 #endif
     if (timeout == Py_None) {
       _this->wait();
-    } else {
-      PyObject *num = PyNumber_Float(timeout);
-      if (num != nullptr) {
-        _this->wait(PyFloat_AS_DOUBLE(num));
-      } else {
-        return Dtool_Raise_ArgTypeError(timeout, 0, "result", "float");
-      }
+    }
+    else {
+      _this->wait(timeout_val);
     }
 #if defined(HAVE_THREADS) && !defined(SIMPLE_THREADS)
     Py_BLOCK_THREADS
