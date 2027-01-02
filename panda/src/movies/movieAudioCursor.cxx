@@ -29,6 +29,7 @@ MovieAudioCursor(MovieAudio *src) :
   _can_seek(true),
   _can_seek_fast(true),
   _aborted(false),
+  _last_seek(0.0),
   _samples_read(0)
 {
 }
