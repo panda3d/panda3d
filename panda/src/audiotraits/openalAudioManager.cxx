@@ -1258,6 +1258,10 @@ decrement_client_count(SoundData *sd) {
       _expiring_samples.push_back(sd);
       sd->_expire = _expiring_samples.end();
       sd->_expire--;
+    } else if (sd->_movie->get_filename().empty()) {
+      // get_sound_data() can only find streams by filename, so this could
+      // never be reused.  Delete it now, which also closes the cursor.
+      delete sd;
     } else {
       _expiring_streams.push_back(sd);
       sd->_expire = _expiring_streams.end();
