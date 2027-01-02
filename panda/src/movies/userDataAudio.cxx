@@ -25,7 +25,6 @@ UserDataAudio(int rate, int channels, bool remove_after_read) :
   MovieAudio("User Data Audio"),
   _desired_rate(rate),
   _desired_channels(channels),
-  _cursor(nullptr),
   _aborted(false),
   _remove_after_read(remove_after_read)
 {
@@ -40,16 +39,15 @@ UserDataAudio::
 
 /**
  * Open this audio, returning a UserDataAudioCursor.  A UserDataAudio can only
- * be opened by one consumer at a time.
+ * be opened by one consumer at a time, unless remove_after_read is false.
  */
 PT(MovieAudioCursor) UserDataAudio::
 open() {
-  if (_cursor) {
-    nassert_raise("A UserDataAudio can only be opened by one consumer at a time.");
+  if (_remove_after_read && _exclusive_cursor.test_and_set(std::memory_order_acquire)) {
+    nassert_raise("A UserDataAudio with remove_after_read can only be opened by one consumer at a time.");
     return nullptr;
   }
-  _cursor = new UserDataAudioCursor(this);
-  return _cursor;
+  return new UserDataAudioCursor(this);
 }
 
 /**

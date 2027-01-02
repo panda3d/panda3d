@@ -39,7 +39,9 @@ UserDataAudioCursor(UserDataAudio *src) :
 UserDataAudioCursor::
 ~UserDataAudioCursor() {
   UserDataAudio *source = (UserDataAudio*)(MovieAudio*)_source;
-  source->_cursor = nullptr;
+  if (source->_remove_after_read) {
+    source->_exclusive_cursor.clear(std::memory_order_release);
+  }
 }
 
 /**

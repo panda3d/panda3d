@@ -27,8 +27,7 @@ class UserDataAudio;
  * samples.
  */
 class EXPCL_PANDA_MOVIES UserDataAudioCursor : public MovieAudioCursor {
-
-PUBLISHED:
+public:
   UserDataAudioCursor(UserDataAudio *src);
   virtual ~UserDataAudioCursor();
 

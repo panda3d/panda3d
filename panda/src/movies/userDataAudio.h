@@ -17,6 +17,7 @@
 #include "movieAudio.h"
 #include "datagramIterator.h"
 #include "pdeque.h"
+#include "patomic.h"
 
 class MovieAudioCursor;
 class UserDataAudioCursor;
@@ -52,10 +53,10 @@ PUBLISHED:
 
 private:
   int read_samples(int n, int16_t *data);
-  void update_cursor();
+
   int _desired_rate;
   int _desired_channels;
-  UserDataAudioCursor *_cursor;
+  patomic_flag _exclusive_cursor;
   pdeque<int16_t> _data;
   bool _aborted;
   bool _remove_after_read;

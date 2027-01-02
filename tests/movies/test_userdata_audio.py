@@ -23,6 +23,13 @@ def test_userdata_audio_sample():
     assert uda.num_samples == 3
     assert cursor.ready() == 0
 
+    # Okay to open another cursor
+    cursor2 = uda.open()
+    assert cursor.ready() == 0
+    assert cursor2.ready() == 3
+    assert cursor2.read_samples(3) == b'AaBbCcDdEeFf'
+    assert cursor2.ready() == 0
+
 
 def test_userdata_audio_remove_after_read():
     uda = UserDataAudio(48000, 2, True)
@@ -47,4 +54,10 @@ def test_userdata_audio_remove_after_read():
     # Reading more than we have is safe
     assert cursor.read_samples(100) == b'CcDdEeFf'
     assert uda.num_samples == 0
+    assert cursor.ready() == 0
+
+    # Opening another cursor is okay after deleting the first one
+    del cursor
+    cursor = uda.open()
+    assert cursor is not None
     assert cursor.ready() == 0
