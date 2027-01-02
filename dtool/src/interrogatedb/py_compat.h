@@ -141,7 +141,10 @@ typedef long Py_hash_t;
 
 /* Python 3.4 */
 #if PY_VERSION_HEX < 0x03040000
-#define PyGILState_Check() (PyGILState_GetThisThreadState() == _PyThreadState_Current)
+ALWAYS_INLINE int PyGILState_Check(void) {
+  PyThreadState *tstate = _PyThreadState_Current;
+  return tstate != nullptr && tstate == PyGILState_GetThisThreadState();
+}
 #endif
 
 /* Python 3.6 */
