@@ -57,21 +57,20 @@ open() {
  */
 int UserDataAudio::
 read_samples(int n, int16_t *data) {
+  if (n <= 0) {
+    return 0;
+  }
+
+  LightMutexHolder holder(_lock);
   int ready = (_data.size() / _desired_channels);
   int desired = n * _desired_channels;
   if (n > ready) {
     n = ready;
   }
   int avail = n * _desired_channels;
-  for (int i=0; i<avail; i++) {
-    data[i] = _data[i];
-  }
-  for (int i=avail; i<desired; i++) {
-    data[i] = 0;
-  }
-  for (int i=0; i<avail; i++) {
-    _data.pop_front();
-  }
+  int16_t *end = std::copy(_data.begin(), _data.begin() + avail, data);
+  std::fill(end, data + desired, 0);
+  _data.erase(_data.begin(), _data.begin() + avail);
   return n;
 }
 
@@ -80,11 +79,13 @@ read_samples(int n, int16_t *data) {
  */
 void UserDataAudio::
 append(int16_t *data, int n) {
+  nassertv_always(n >= 0);
+  size_t num_words = (size_t)n * _desired_channels;
+
+  LightMutexHolder holder(_lock);
   nassertv(!_aborted);
-  int words = n * _desired_channels;
-  for (int i=0; i<words; i++) {
-    _data.push_back(data[i]);
-  }
+
+  _data.insert(_data.end(), data, data + num_words);
 }
 
 /**
@@ -93,12 +94,21 @@ append(int16_t *data, int n) {
  */
 void UserDataAudio::
 append(DatagramIterator *src, int n) {
+  nassertv_always(n >= 0);
+  size_t maxlen = src->get_remaining_size() / (2 * _desired_channels);
+  if ((size_t)n > maxlen) {
+    n = (int)maxlen;
+  }
+  size_t num_words = (size_t)n * _desired_channels;
+
+  LightMutexHolder holder(_lock);
   nassertv(!_aborted);
-  int maxlen = src->get_remaining_size() / (2 * _desired_channels);
-  if (n > maxlen) n = maxlen;
-  int words = n * _desired_channels;
-  for (int i=0; i<words; i++) {
-    _data.push_back(src->get_int16());
+
+  size_t offset = _data.size();
+  _data.resize(offset + num_words);
+
+  for (size_t i = 0; i < num_words; ++i) {
+    _data[offset + i] = src->get_int16();
   }
 }
 
@@ -109,14 +119,20 @@ append(DatagramIterator *src, int n) {
  */
 void UserDataAudio::
 append(const vector_uchar &str) {
+  size_t samples = str.size() / (2 * _desired_channels);
+  size_t num_words = samples * _desired_channels;
+
+  LightMutexHolder holder(_lock);
   nassertv(!_aborted);
-  int samples = str.size() / (2 * _desired_channels);
-  int words = samples * _desired_channels;
-  for (int i = 0; i < words; ++i) {
+
+  size_t offset = _data.size();
+  _data.resize(offset + num_words);
+
+  for (size_t i = 0; i < num_words; ++i) {
     int c1 = ((unsigned char)str[i*2+0]);
     int c2 = ((unsigned char)str[i*2+1]);
     int16_t n = (c1 | (c2 << 8));
-    _data.push_back(n);
+    _data[offset + i] = n;
   }
 }
 
@@ -126,5 +142,6 @@ append(const vector_uchar &str) {
  */
 void UserDataAudio::
 done() {
+  LightMutexHolder holder(_lock);
   _aborted = true;
 }

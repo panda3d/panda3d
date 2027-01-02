@@ -28,6 +28,7 @@ UserDataAudioCursor(UserDataAudio *src) :
   _can_seek_fast = !src->_remove_after_read;
   _aborted = false;
   if(!src->_remove_after_read) {
+    LightMutexHolder holder(src->_lock);
     assert(src->_aborted && "UserData was not closed before by a done() call");
     _length = static_cast<double>(src->_data.size() / _audio_channels) / _audio_rate;
   }
@@ -51,23 +52,25 @@ UserDataAudioCursor::
  */
 int UserDataAudioCursor::
 read_samples(int n, int16_t *data) {
+  if (n <= 0) {
+    return 0;
+  }
+
   UserDataAudio *source = (UserDataAudio*)(MovieAudio*)_source;
 
   if (source->_remove_after_read) {
     n = source->read_samples(n, data);
   }
   else {
+    LightMutexHolder holder(source->_lock);
     int offset = _samples_read * _audio_channels;
     int avail = source->_data.size() - offset;
     int desired = n * _audio_channels;
     if (avail > desired) avail = desired;
 
-    for (int i=0; i<avail; i++) {
-      data[i] = source->_data[i+offset];
-    }
-    for (int i=avail; i<desired; i++) {
-      data[i] = 0;
-    }
+    int16_t *end = std::copy(source->_data.begin() + offset,
+                             source->_data.begin() + offset + avail, data);
+    std::fill(end, data + desired, 0);
 
     n = avail / _audio_channels;
   }
@@ -98,8 +101,14 @@ seek(double t) {
 int UserDataAudioCursor::
 ready() const {
   UserDataAudio *source = (UserDataAudio*)(MovieAudio*)_source;
+
+  LightMutexHolder holder(source->_lock);
   ((UserDataAudioCursor*)this)->_aborted = source->_aborted;
 
-  if(source->_remove_after_read) return source->_data.size() / _audio_channels;
-  else                     return source->_data.size() / _audio_channels - _samples_read;
+  size_t num_samples = source->_data.size() / (size_t)_audio_channels;
+  if (source->_remove_after_read) {
+    return (int)num_samples;
+  } else {
+    return (int)num_samples - _samples_read;
+  }
 }

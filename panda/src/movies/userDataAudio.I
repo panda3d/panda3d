@@ -38,5 +38,6 @@ get_num_channels() const {
  */
 INLINE size_t UserDataAudio::
 get_num_samples() const {
+  LightMutexHolder holder(_lock);
   return _data.size() / _desired_channels;
 }
